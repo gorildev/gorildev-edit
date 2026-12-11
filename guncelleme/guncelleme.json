@@ -1,9 +1,9 @@
 {
- "surum": "3.2.0",
- "dosya": "guncelleme-3.2.0.zip",
- "sha256": "4f1269b0d0f97efbaa7828cebd6912619d289088657ec4716bbe1ead9b26137f",
- "boyut": 102596,
+ "surum": "3.2.1",
+ "dosya": "guncelleme-3.2.1.zip",
+ "sha256": "34638dc4c72f83f56f3e1126423f0fb33709b84f2b7e149b571036a74390d070",
+ "boyut": 105671,
  "en_az_kurulum": "3.2.0",
- "notlar": "Sürüm 3.2.0\n• Uygulama içinden güncelleme: yeni sürüm çıkınca üstte \"Güncelleme var\" düğmesi görünür, tek tıkla kurulur.\n• Ayarlar'da sürüm bilgisi ve \"Güncellemeleri denetle\".\n• Video Düzenle: birden fazla videoyu tek videoda birleştirme, geçişler, klibe özel ayarlar.",
+ "notlar": "Sürüm 3.2.1\n• Yenilenen arayüz: daha modern renkler, yumuşak köşeler, simgeli klasör menüsü.\n• Ayarlarda kaydırıcılar dolarak, açma/kapama seçenekleri anahtar olarak görünür.\n• Asistan sohbeti daha okunaklı; komut kutusu büyüdü.\n• Seçili klipler ve videolar daha belirgin.",
  "tarih": "2026-12-11"
 }

@@ -1,4 +1,5 @@
-Sürüm 3.2.0
-• Uygulama içinden güncelleme: yeni sürüm çıkınca üstte "Güncelleme var" düğmesi görünür, tek tıkla kurulur.
-• Ayarlar'da sürüm bilgisi ve "Güncellemeleri denetle".
-• Video Düzenle: birden fazla videoyu tek videoda birleştirme, geçişler, klibe özel ayarlar.
+Sürüm 3.2.1
+• Yenilenen arayüz: daha modern renkler, yumuşak köşeler, simgeli klasör menüsü.
+• Ayarlarda kaydırıcılar dolarak, açma/kapama seçenekleri anahtar olarak görünür.
+• Asistan sohbeti daha okunaklı; komut kutusu büyüdü.
+• Seçili klipler ve videolar daha belirgin.

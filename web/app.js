@@ -1067,3 +1067,13 @@ $("#btnUpdNow").onclick = async () => {
   const running = S.state.isler.find(j => j.durum === "calisiyor" || j.durum === "bekliyor");
   if (running) watchJob(running, "İş", running.tur === "render" ? onRendered : null);
 })();
+
+// ---- görünüm: kaydırıcıların dolu kısmı (--p) ----
+(() => {
+  const fill = r => { const a = +r.min || 0, b = +r.max || 100; r.style.setProperty("--p", ((+r.value - a) / ((b - a) || 1) * 100) + "%"); };
+  const all = () => document.querySelectorAll('input[type=range]').forEach(fill);
+  document.addEventListener("input", e => { if (e.target.type === "range") fill(e.target); }, true);
+  let t = null;
+  new MutationObserver(() => { clearTimeout(t); t = setTimeout(all, 30); }).observe(document.body, {childList: true, subtree: true});
+  all();
+})();

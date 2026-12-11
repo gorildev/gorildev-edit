@@ -219,3 +219,170 @@ body.m-duzenle .file .add{display:inline-flex}
 .pill.upd{background:linear-gradient(135deg,var(--accent2),#5a3fe0);color:#fff;border:none;cursor:pointer;font-weight:600;padding:4px 12px}
 .upd-box{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin:10px 0;display:flex;flex-direction:column;gap:5px}
 .upd-notes{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-height:260px;overflow-y:auto;margin:10px 0}
+
+/* =====================================================================
+   TEMA 3.2.1 — daha yumuşak, derinlikli ve okunaklı görünüm
+   (yalnızca görsel üst katman; yukarıdaki düzen kuralları geçerli)
+   ===================================================================== */
+:root{
+  --bg:#0b0d12; --panel:#12151c; --panel2:#181c25; --panel3:#1f2430; --line:#252b38; --line2:#323a4b;
+  --text:#eef1f7; --muted:#8e97ab; --accent:#2ee6d0; --accent-d:#17b8a6; --accent2:#8b6cff; --clip:#26324a;
+  --grad:linear-gradient(135deg,#2ee6d0 0%,#5fa8ff 50%,#8b6cff 100%);
+  --r:14px; --shadow:0 8px 28px #0007; --ring:0 0 0 3px #2ee6d033;
+}
+html,body{font:13px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;letter-spacing:.1px}
+body{background:radial-gradient(1200px 600px at 50% -200px,#1a2140 0%,transparent 60%),var(--bg)}
+::selection{background:#2ee6d055}
+
+/* düğmeler */
+button,.btnlike{border-radius:10px;border-color:var(--line);background:var(--panel2);transition:background .15s,border-color .15s,transform .08s,box-shadow .15s}
+button:hover,.btnlike:hover{background:var(--panel3);border-color:var(--line2)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none;box-shadow:var(--ring);border-color:var(--accent)}
+.ghost{background:transparent;border-color:var(--line);color:#c7cedc}
+.ghost:hover{background:#ffffff0d;border-color:var(--line2);color:var(--text)}
+.topbar .ghost,.folder-head .ghost,.timeline-head .ghost{border-color:transparent}
+.danger,.ghost.danger{color:var(--danger)}
+.danger:hover{border-color:#ff5a6a66;background:#ff5a6a14}
+.primary{background:var(--grad);color:#061318;font-weight:700;box-shadow:0 4px 18px #2ee6d030}
+.primary:hover{background:var(--grad);filter:brightness(1.08);box-shadow:0 6px 22px #2ee6d045}
+.accent{background:linear-gradient(135deg,#8b6cff,#6a4dff);box-shadow:0 4px 18px #8b6cff30}
+.accent:hover{background:linear-gradient(135deg,#8b6cff,#6a4dff)}
+input,select,textarea{transition:border-color .15s,box-shadow .15s}
+select{appearance:none;-webkit-appearance:none;padding-right:28px!important;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238e97ab' stroke-width='1.6' fill='none' stroke-linecap='round'/%3E%3C/svg%3E")!important;
+  background-repeat:no-repeat!important;background-position:right 10px center!important}
+
+/* üst çubuk */
+.topbar{height:56px;background:#0b0d12cc;backdrop-filter:blur(14px);border-bottom:1px solid var(--line);gap:14px}
+.brand{font-size:15px;gap:10px;white-space:nowrap}
+.logo{width:30px;height:30px;border-radius:9px;background:var(--grad);color:#061318;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:16px;box-shadow:0 4px 16px #2ee6d040}
+.brand-txt{font-weight:600;color:#d8deea}.brand-txt b{font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.app-mode{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.app-mode button{border-radius:9px;padding:6px 14px;font-weight:600}
+.app-mode button:hover{background:#ffffff0a}
+.app-mode button.on{background:var(--panel3);color:var(--text);box-shadow:0 2px 10px #0006,inset 0 0 0 1px var(--line2)}
+.style-picker{margin-left:6px}
+.style-picker select{border-radius:10px;background-color:var(--panel2);height:34px}
+.layout{height:calc(100% - 56px)}
+.pill{padding:4px 12px;border-radius:999px;font-weight:600}
+.pill.on{background:#0f2e2b;border-color:#1e6d64}
+.pill.off{background:#2a210d}
+.pill.upd{background:var(--grad);color:#061318;box-shadow:0 4px 16px #2ee6d040;animation:nabiz 2.4s ease-in-out infinite}
+@keyframes nabiz{50%{box-shadow:0 4px 26px #2ee6d070}}
+
+/* sol panel */
+.panel{background:#11141bE6}
+.folder-tabs{padding:10px;gap:3px}
+.folder-tabs button{padding:9px 11px;border-radius:10px;color:#c7cedc;justify-content:flex-start;gap:10px}
+.folder-tabs button > span:first-child{flex:1;display:flex;align-items:center;gap:10px}
+.folder-tabs button > span:first-child::before{width:26px;height:26px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;background:var(--panel3);flex-shrink:0}
+.folder-tabs button[data-f=ref] > span:first-child::before{content:"⭐"}
+.folder-tabs button[data-f=ham] > span:first-child::before{content:"🎬"}
+.folder-tabs button[data-f=muzik] > span:first-child::before{content:"🎵"}
+.folder-tabs button[data-f=cikti] > span:first-child::before{content:"📦"}
+.folder-tabs button:hover{background:#ffffff08}
+.folder-tabs button.on{background:linear-gradient(90deg,#2ee6d01f,#2ee6d005);border-color:#2ee6d033;color:var(--text)}
+.folder-tabs button.on > span:first-child::before{background:#2ee6d026}
+.folder-tabs .count{background:#ffffff0d;padding:1px 8px;border-radius:999px}
+.folder-tabs button.on .count{background:#2ee6d026;color:var(--accent)}
+.folder-head{padding:14px 14px 8px}
+.file-list{padding:6px 12px 14px;gap:10px}
+.file{border-radius:12px;background:var(--panel2);transition:transform .12s,border-color .15s,box-shadow .15s}
+.file:hover{transform:translateY(-2px);border-color:var(--line2);box-shadow:var(--shadow)}
+.file.sel{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),0 6px 22px #2ee6d025}
+.file .meta{padding:7px 9px;font-size:11.5px}
+.file .dur{border-radius:6px;font-weight:600;backdrop-filter:blur(6px)}
+.file .add{border-radius:8px;bottom:34px;right:6px;box-shadow:0 2px 10px #0008}
+.file.audio{padding:10px;border-radius:12px}
+.file.audio .ico{width:34px;height:34px;border-radius:10px;background:var(--panel3);display:flex;align-items:center;justify-content:center;font-size:16px}
+.empty{border-radius:14px;padding:30px 14px;background:#ffffff04}
+
+/* orta: oynatıcı */
+.viewer{padding:14px 18px 8px}
+.viewer-title{align-items:center;font-weight:600;margin-bottom:8px}
+.stage{border-radius:16px;border-color:var(--line);background:radial-gradient(circle at 50% 40%,#151a26 0%,#07080c 70%);box-shadow:0 12px 40px #0008,inset 0 0 0 1px #ffffff06;overflow:hidden}
+.stage video{border-radius:4px}
+.stage-empty{font-size:14px;text-align:center;line-height:1.7}
+.stage-empty::before{content:"▶";display:block;margin:0 auto 10px;width:54px;height:54px;line-height:54px;border-radius:50%;background:#ffffff0a;color:#ffffff50;font-size:20px}
+
+/* timeline ve klip şeridi */
+.timeline-wrap{padding:6px 18px 10px}
+.timeline-head{margin-bottom:8px}
+.timeline{border-radius:var(--r);background:var(--panel)}
+.clip{border-radius:8px;border-color:#40557f;background:linear-gradient(180deg,#2c3b58,#222e46)}
+.trans{box-shadow:0 0 0 2px var(--panel)}
+.music{border-radius:8px}
+.eclips{border-radius:var(--r);padding:6px;gap:6px;min-height:80px;background:var(--panel)}
+.eclip{border-radius:10px;min-width:92px;transition:transform .12s,box-shadow .15s}
+.eclip:hover{transform:translateY(-1px)}
+.eclip.sel{box-shadow:0 0 0 2px var(--accent),0 6px 20px #2ee6d030}
+.eclip .no{border-radius:6px;font-weight:700}
+.eclip .tr{box-shadow:0 0 0 3px var(--panel)}
+.eadd{border-radius:10px;transition:border-color .15s,color .15s}
+.eadd:hover{border-color:var(--accent);color:var(--accent)}
+.etrack{border-radius:12px;height:50px;background:var(--panel)}
+.et-seg{border-radius:7px;background:linear-gradient(180deg,#23a091,#18675f);border-color:#2fc4b2}
+.et-head{width:2px;background:#fff;box-shadow:0 0 8px #fff8}
+.et-tools button{background:var(--panel2);border-color:var(--line)}
+.et-tools button:hover{background:var(--panel3)}
+
+/* alt bölüm: asistan */
+.bottom{height:270px;background:var(--panel)}
+.tabs{padding:8px 14px 0;gap:4px}
+.tabs button{border-radius:10px 10px 0 0;padding:7px 16px;font-weight:600}
+.tabs button.on{background:transparent;box-shadow:inset 0 -2px 0 var(--accent)}
+.chat-log{padding:14px 18px;gap:10px}
+.msg{max-width:min(760px,82%);padding:10px 14px;border-radius:16px;line-height:1.55;box-shadow:0 2px 10px #0003;animation:gir .18s ease-out}
+.msg.bot{background:var(--panel2);border-color:var(--line);border-top-left-radius:6px;position:relative;margin-left:34px}
+.msg.bot::before{content:"G";position:absolute;left:-34px;top:0;width:26px;height:26px;border-radius:8px;background:var(--grad);color:#061318;font-weight:900;font-size:12px;display:flex;align-items:center;justify-content:center}
+.msg.user{background:linear-gradient(135deg,#17403c,#1a3550);border-color:#256b66;border-top-right-radius:6px}
+.msg .src{margin-top:5px;font-size:10.5px}
+@keyframes gir{from{opacity:0;transform:translateY(4px)}}
+.chat-input{padding:10px 16px 14px;gap:10px}
+.chat-input input{background:var(--panel2);border-radius:12px;padding:12px 16px;border-color:var(--line);font-size:13.5px}
+.chat-input input:focus{box-shadow:var(--ring)}
+.chat-input .primary{padding:11px 20px;border-radius:12px}
+
+/* sağ panel */
+.right{padding:14px;gap:12px}
+.group{background:var(--panel2);border-radius:var(--r);padding:12px 14px;border-color:var(--line)}
+.group > .gt{font-size:13px;letter-spacing:.2px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.ctl{margin:8px 0}
+.ctl select,.ctl input[type=text],.ctl input[type=number],.ed-add input,.ed-add select,.learn textarea,.field input,.field select,.caprow input{background-color:var(--bg);border-radius:8px;border-color:var(--line)}
+.ctl .val{font-variant-numeric:tabular-nums;color:#c7cedc}
+.mode-switch{border-radius:12px;background:var(--panel);padding:3px;gap:3px}
+.mode-switch button{border-radius:9px}
+.mode-switch button.on{background:var(--panel3);box-shadow:0 2px 10px #0006,inset 0 0 0 1px var(--line2)}
+.mode-desc{background:var(--panel2);border-radius:12px;padding:10px 12px;line-height:1.55}
+.render-btns .primary{padding:12px;font-size:14px}
+.chip{border-radius:999px;padding:5px 11px;background:var(--bg);border-color:var(--line)}
+.chip:hover{color:var(--text);border-color:var(--line2)}
+.chip.on{background:#2ee6d01f;border-color:#2ee6d088;color:var(--accent);font-weight:600}
+.ed-item{border-radius:9px;padding:7px 10px}
+.hitem{border-bottom-color:var(--line)}
+
+/* kaydırıcı */
+input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:4px;cursor:pointer;margin:7px 0;background:linear-gradient(90deg,var(--accent) var(--p,0%),#2a3142 var(--p,0%))}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:transparent}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;margin-top:-5px;box-shadow:0 0 0 3px #2ee6d055,0 2px 6px #0009}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:#2a3142}
+input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:14px;height:14px;border:none;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #2ee6d055}
+
+/* onay kutuları → anahtar */
+input[type=checkbox]{-webkit-appearance:none;appearance:none;width:32px!important;height:18px!important;border-radius:999px;background:#2a3142;position:relative;cursor:pointer;flex-shrink:0;margin:0;transition:background .18s;border:1px solid var(--line2)}
+input[type=checkbox]::after{content:"";position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#aeb6c8;transition:transform .18s,background .18s}
+input[type=checkbox]:checked{background:var(--accent-d);border-color:var(--accent)}
+input[type=checkbox]:checked::after{transform:translateX(14px);background:#fff}
+.chk{gap:8px}
+
+/* iş çubuğu, pencereler */
+.jobbar{top:66px;border-radius:14px;background:#141823f2;backdrop-filter:blur(10px)}
+.progress{height:6px;background:#ffffff10}
+.progress div{background:var(--grad)}
+.modal{background:#05060acc;backdrop-filter:blur(6px)}
+.modal-box{border-radius:18px;padding:22px;box-shadow:0 24px 80px #000c;animation:gir .2s ease-out}
+.upd-box,.upd-notes{border-radius:12px;background:var(--panel2)}
+::-webkit-scrollbar-thumb{background:#2a3142;border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#3a4358;background-clip:padding-box}
