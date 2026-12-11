@@ -1,0 +1,4 @@
+Sürüm 3.2.0
+• Uygulama içinden güncelleme: yeni sürüm çıkınca üstte "Güncelleme var" düğmesi görünür, tek tıkla kurulur.
+• Ayarlar'da sürüm bilgisi ve "Güncellemeleri denetle".
+• Video Düzenle: birden fazla videoyu tek videoda birleştirme, geçişler, klibe özel ayarlar.

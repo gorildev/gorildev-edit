@@ -1,0 +1,763 @@
+"""Gorildev Edit — yapay zekalı şablon edit ve video düzenleme uygulaması.
+
+Çalıştır:  python app.py   (seçenekler: --tarayici, --sunucu)
+"""
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import uuid
+import webbrowser
+from pathlib import Path
+
+from flask import Flask, jsonify, request, send_file, abort, send_from_directory
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, updater, style as stylemod  # noqa: E402
+
+config.ensure_dirs()
+stylemod.ensure_defaults()
+WEB = config.ROOT / "web"
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3
+
+# ---------------------------------------------------------------- işler (arka plan)
+JOBS = {}
+_job_lock = threading.Lock()  # aynı anda tek ağır iş
+
+
+def start_job(kind, fn, stil_id=None):
+    jid = uuid.uuid4().hex[:8]
+    job = {"id": jid, "tur": kind, "stil_id": stil_id, "durum": "bekliyor", "yuzde": 0, "mesaj": "Sırada...",
+           "log": [], "sonuc": None, "hata": None, "basladi": time.time()}
+    JOBS[jid] = job
+
+    def progress(p, msg):
+        job["yuzde"], job["mesaj"] = round(p), msg
+        job["log"].append(msg)
+
+    def log(msg):
+        job["log"].append(msg)
+        job["mesaj"] = msg
+
+    def runner():
+        with _job_lock:
+            job["durum"] = "calisiyor"
+            try:
+                job["sonuc"] = fn(progress, log)
+                job["durum"], job["yuzde"] = "bitti", 100
+            except Exception as e:
+                traceback.print_exc()
+                job["durum"], job["hata"] = "hata", str(e)[-1500:]
+                job["mesaj"] = "Hata oluştu"
+
+    threading.Thread(target=runner, daemon=True).start()
+    return job
+
+
+def _music():
+    files = config.list_media("muzik")
+    chosen = config.load_settings().get("muzik")
+    if chosen == "__yok__":
+        return None
+    for f in files:
+        if f.name == chosen:
+            return f
+    return files[0] if files else None
+
+
+def _context():
+    m = _music()
+    return {"ham_videolar": [f.name for f in config.list_media("ham")], "muzik": m.name if m else None}
+
+
+def _rel(p):
+    return Path(p).resolve().relative_to(config.DATA.resolve()).as_posix()
+
+
+def _safe(rel):
+    p = (config.DATA / rel).resolve()
+    if config.WORK.resolve() not in p.parents:
+        abort(403)
+    return p
+
+
+def _sid(sid):
+    try:
+        stylemod._p(sid)
+    except ValueError:
+        abort(400)
+    if not stylemod._p(sid).exists():
+        abort(404, "Stil bulunamadı")
+    return sid
+
+
+def _files(paths, kind):
+    out = []
+    ready = media.ffmpeg_ready()
+    for f in paths:
+        info = media.probe(f) if ready else {}
+        out.append({"ad": f.name, "yol": _rel(f), "sure": round(info.get("duration", 0), 1),
+                    "boyut": f"{info.get('width', 0)}x{info.get('height', 0)}" if kind != "muzik" else "",
+                    "mb": round(f.stat().st_size / 1e6, 1), "zaman": f.stat().st_mtime})
+    if kind == "cikti":
+        out.sort(key=lambda x: -x["zaman"])
+    return out
+
+
+def _folder_for(key):
+    """'ham', 'muzik', 'cikti' veya 'ref:<stil_id>'."""
+    if key and key.startswith("ref:"):
+        return stylemod.ref_folder(_sid(key[4:]))
+    if key in config.FOLDERS:
+        return config.FOLDERS[key]
+    abort(400)
+
+
+def _plan_view(plan):
+    if not plan:
+        return None
+    return {**plan, "vuruslar": plan.get("vuruslar", [])[:400],
+            "klipler": [{k: v for k, v in c.items() if k != "yol"} for c in plan["klipler"]]}
+
+
+# ---------------------------------------------------------------- sayfalar
+@app.get("/")
+def index():
+    return send_from_directory(WEB, "index.html")
+
+
+@app.get("/web/<path:name>")
+def web_files(name):
+    return send_from_directory(WEB, name)
+
+
+@app.get("/api/state")
+def state():
+    folders = {k: {"etiket": config.FOLDER_LABELS[k], "dosyalar": _files(config.list_media(k), k),
+                   "klasor": str(config.FOLDERS[k])} for k in config.FOLDERS}
+    m = _music()
+    s = config.load_settings()
+    return jsonify({"klasorler": folders, "stiller": stylemod.list_styles(), "ai": ai.available(),
+                    "muzik_secili": m.name if m else None, "muzik_ayar": s.get("muzik"),
+                    "whisper_model": captions.model_name(), "whisper_boyutlar": captions.MODEL_SIZES,
+                    "veri_klasoru": str(config.DATA), "bilesenler": addons.STATUS, "guncelleme": updater.info(),
+                    "isler": sorted(JOBS.values(), key=lambda j: -j["basladi"])[:5]})
+
+
+@app.get("/api/media")
+def serve_media():
+    p = _safe(request.args["yol"])
+    if not p.is_file():
+        abort(404)
+    return send_file(p, conditional=True)
+
+
+@app.get("/api/thumb")
+def thumb():
+    if not media.ffmpeg_ready():
+        abort(404)
+    try:
+        return send_file(media.thumbnail(_safe(request.args["yol"])), max_age=3600)
+    except Exception:
+        abort(404)
+
+
+@app.post("/api/upload")
+def upload():
+    folder = _folder_for(request.form.get("klasor"))
+    saved = []
+    for f in request.files.getlist("dosyalar"):
+        name = Path(f.filename).name
+        if name:
+            f.save(folder / name)
+            saved.append(name)
+    return jsonify({"kaydedilen": saved})
+
+
+@app.post("/api/delete")
+def delete():
+    p = _safe(request.json["yol"])
+    p.unlink(missing_ok=True)
+    p.with_suffix(".plan.json").unlink(missing_ok=True)
+    return jsonify({"ok": True})
+
+
+@app.post("/api/open_folder")
+def open_folder():
+    path = str(_folder_for(request.json.get("klasor")))
+    try:
+        if sys.platform == "win32":
+            os.startfile(path)
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", path])
+        else:
+            subprocess.Popen(["xdg-open", path])
+    except Exception as e:
+        return jsonify({"ok": False, "hata": str(e)})
+    return jsonify({"ok": True})
+
+
+@app.post("/api/settings")
+def settings():
+    data = {k: v for k, v in request.json.items() if k in ("api_key", "muzik", "whisper_model")}
+    config.save_settings(data)
+    return jsonify({"ok": True, "ai": ai.available()})
+
+
+# ---------------------------------------------------------------- stiller
+def _style_payload(sid):
+    d = stylemod.load(sid)
+    folder = stylemod.ref_folder(sid)
+    return {**d, "gecmis": stylemod.history_info(sid), "plan": _plan_view(stylemod.load_plan(sid)),
+            "referanslar": _files(config.list_videos(folder), "ref"), "ref_yol": str(folder)}
+
+
+@app.get("/api/style/<sid>")
+def get_style(sid):
+    return jsonify(_style_payload(_sid(sid)))
+
+
+@app.post("/api/style/<sid>")
+def save_style(sid):
+    body = request.json
+    stylemod.save(_sid(sid), body["stil"], body.get("kilitli"), body.get("tur"), label=body.get("etiket", "Elle ayar"))
+    return jsonify(_style_payload(sid))
+
+
+@app.post("/api/styles")
+def create_style():
+    body = request.json or {}
+    name = (body.get("ad") or "Yeni stil").strip()[:60]
+    sid = stylemod.create(name, body.get("tur", "degisken"), copy_from=body.get("kopya") or None)
+    return jsonify({"id": sid, "stiller": stylemod.list_styles()})
+
+
+@app.post("/api/style/<sid>/delete")
+def delete_style(sid):
+    if len(stylemod.list_styles()) <= 1:
+        return jsonify({"hata": "En az bir stil kalmalı."}), 400
+    stylemod.delete(_sid(sid))
+    return jsonify({"stiller": stylemod.list_styles()})
+
+
+@app.post("/api/style/<sid>/undo")
+def undo_style(sid):
+    if stylemod.undo(_sid(sid), redo=bool((request.json or {}).get("ileri"))) is None:
+        return jsonify({"hata": "Geri alınacak adım yok."}), 400
+    return jsonify(_style_payload(sid))
+
+
+@app.post("/api/style/<sid>/reset")
+def reset_style(sid):
+    stylemod.reset(_sid(sid))
+    return jsonify(_style_payload(sid))
+
+
+@app.post("/api/learn/<sid>")
+def learn(sid):
+    _sid(sid)
+    note = (request.json or {}).get("not", "")
+    refs = config.list_videos(stylemod.ref_folder(sid))
+    if not refs:
+        return jsonify({"hata": "Önce bu stilin referans klasörüne örnek edit videoları koy."}), 400
+
+    def work(progress, log):
+        progress(5, f"{len(refs)} referans video inceleniyor...")
+        metrics = analyzer.analyze_folder(refs, log)
+        d = stylemod.load(sid)
+        rule = analyzer.metrics_to_style(metrics, d["stil"])
+        reply = "Referansları ölçtüm (kesim hızı, renk, geçişler, ritim) ve stili buna göre ayarladım."
+        result = rule
+        if ai.available():
+            progress(50, "Yapay zeka referans karelerine bakıyor...")
+            try:
+                result, reply = ai.learn_style(refs, metrics, rule, d["tur"], note, log)
+            except Exception as e:
+                log(f"Claude analizi başarısız, ölçüm sonucu kullanıldı: {e}")
+        result["ad"] = d["stil"]["ad"]
+        result["altyazi"] = d["stil"]["altyazi"]
+        stylemod.save(sid, result, label="Referanslardan öğrenildi")
+        return {"cevap": reply, "olcumler": metrics}
+
+    return jsonify(start_job("ogren", work, sid))
+
+
+# ---------------------------------------------------------------- plan (timeline)
+def _raws():
+    raws = config.list_media("ham")
+    if not raws:
+        raise RuntimeError("Ham videolar klasörü boş.")
+    return raws
+
+
+def _make_plan(sid, style, tur, log, fresh=False, raws=None, music="auto"):
+    """Kilitli klip varsa planı korur, diğerlerini yeniler; yoksa yeni plan kurar."""
+    raws = raws or _raws()
+    music = _music() if music == "auto" else music
+    old = stylemod.load_plan(sid)
+    if old and not fresh and any(c.get("kilit") for c in old["klipler"]):
+        log("Kilitli klipler korunuyor, diğerleri yeniden seçiliyor")
+        try:
+            plan = planner.reroll_unlocked(old, raws, style)
+            plan["altyazi"] = None
+            return plan
+        except Exception as e:
+            log(f"Eski plan kullanılamadı ({e}), yeni plan kuruluyor")
+    plan = planner.build_plan(style, raws, music, mode=tur, log=log)
+    plan["stil_id"] = sid
+    return plan
+
+
+@app.post("/api/plan/<sid>/new")
+def plan_new(sid):
+    _sid(sid)
+    fresh = bool((request.json or {}).get("sifirla"))
+
+    def work(progress, log):
+        d = stylemod.load(sid)
+        progress(10, "Plan çıkarılıyor (hareket analizi)...")
+        plan = _make_plan(sid, d["stil"], d["tur"], log, fresh)
+        stylemod.save_plan(sid, plan)
+        return {"plan": _plan_view(plan)}
+
+    try:
+        _raws()
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    return jsonify(start_job("plan", work, sid))
+
+
+@app.post("/api/plan/<sid>/edit")
+def plan_edit(sid):
+    _sid(sid)
+    plan = stylemod.load_plan(sid)
+    if not plan:
+        return jsonify({"hata": "Önce bir plan oluştur."}), 400
+    b = request.json
+    op, i, j = b.get("islem"), b.get("i"), b.get("j")
+    d = stylemod.load(sid)
+    n = len(plan["klipler"])
+    if i is not None and not 0 <= int(i) < n or j is not None and not 0 <= int(j) < n:
+        return jsonify({"hata": "Geçersiz klip"}), 400
+    try:
+        if op == "yeniden_sec":
+            planner.reroll(plan, [int(i)], _raws(), d["stil"])
+        elif op == "kilitsizleri_yenile":
+            planner.reroll_unlocked(plan, _raws(), d["stil"])
+        elif op == "degistir":      # iki klibin içeriğini takas (ritim yerinde kalır)
+            planner.swap(plan, int(i), int(j))
+        elif op == "tasi":          # klibi süresiyle birlikte taşı
+            planner.move(plan, int(i), int(j))
+        elif op == "guncelle":
+            planner.update_clip(plan, int(i), b.get("degisiklik", {}), _raws(), d["stil"])
+        elif op == "sil":
+            planner.delete_clip(plan, int(i))
+        elif op == "kopyala":
+            planner.duplicate_clip(plan, int(i))
+        elif op == "hepsini_kilitle":
+            val = bool(b.get("deger", True))
+            for c in plan["klipler"]:
+                c["kilit"] = val
+        else:
+            return jsonify({"hata": "Bilinmeyen işlem"}), 400
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    if op not in ("hepsini_kilitle",) and plan.get("altyazi"):
+        plan["altyazi"] = None  # zamanlama değişti, altyazı yeniden üretilecek
+    stylemod.save_plan(sid, plan)
+    return jsonify({"plan": _plan_view(plan)})
+
+
+@app.post("/api/plan/<sid>/captions")
+def plan_captions(sid):
+    _sid(sid)
+    b = request.json or {}
+    plan = stylemod.load_plan(sid)
+    if not plan:
+        return jsonify({"hata": "Önce bir plan oluştur."}), 400
+    op = b.get("islem")
+    if op == "olustur":
+        def work(progress, log):
+            d = stylemod.load(sid)
+            progress(10, "Konuşma yazıya dökülüyor...")
+            p = stylemod.load_plan(sid)
+            p["altyazi"] = captions.build(p, d["stil"], log)
+            stylemod.save_plan(sid, p)
+            return {"plan": _plan_view(p)}
+        return jsonify(start_job("altyazi", work, sid))
+    chunks = plan.get("altyazi") or []
+    i = int(b.get("i", -1))
+    if not 0 <= i < len(chunks):
+        return jsonify({"hata": "Geçersiz altyazı"}), 400
+    if op == "duzenle":
+        captions.retext(chunks[i], b.get("metin", ""))
+    elif op == "sil":
+        chunks.pop(i)
+    stylemod.save_plan(sid, plan)
+    return jsonify({"plan": _plan_view(plan)})
+
+
+# ---------------------------------------------------------------- render
+def _render_job(sid, preview, new_plan=True, style_override=None):
+    _raws()
+
+    def work(progress, log):
+        d = stylemod.load(sid)
+        style = style_override or d["stil"]
+        progress(2, "Videolar inceleniyor...")
+        plan = stylemod.load_plan(sid)
+        if new_plan or not plan:
+            plan = _make_plan(sid, style, d["tur"], log)
+        plan["stil_id"] = sid
+        progress(5, f"Plan hazır: {len(plan['klipler'])} klip, {plan['toplam']} sn")
+        out = renderer.render(style, plan, preview=preview, progress=progress, log=log)
+        stylemod.save_plan(sid, plan)
+        return {"cikti": _rel(out), "ad": out.name, "plan": _plan_view(plan)}
+
+    return start_job("render", work, sid)
+
+
+@app.post("/api/render/<sid>")
+def render(sid):
+    body = request.json or {}
+    try:
+        return jsonify(_render_job(_sid(sid), bool(body.get("onizleme")), body.get("yeni_plan", True)))
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+
+@app.post("/api/batch/<sid>")
+def batch(sid):
+    """Toplu edit: her ham video ayrı ayrı bu stille editlenir."""
+    _sid(sid)
+    body = request.json or {}
+    preview = bool(body.get("onizleme"))
+    selected = set(body.get("dosyalar") or [])
+    try:
+        raws = [f for f in _raws() if not selected or f.name in selected]
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+    def work(progress, log):
+        d = stylemod.load(sid)
+        outs, errors = [], []
+        for k, f in enumerate(raws):
+            base = 100 * k / len(raws)
+            span = 100 / len(raws)
+
+            def sub(p, m, base=base, span=span, k=k):
+                progress(base + span * p / 100, f"[{k + 1}/{len(raws)}] {f.name}: {m}")
+            try:
+                sub(1, "plan çıkarılıyor")
+                plan = planner.build_plan(d["stil"], [f], _music(), mode=d["tur"], log=log)
+                plan["stil_id"] = sid
+                name = f"edit_{renderer._safe_name(d['stil']['ad'])}_{renderer._safe_name(f.stem)}" \
+                       f"{'_onizleme' if preview else ''}.mp4"
+                out = renderer.render(d["stil"], plan, preview=preview, progress=sub, out_name=name, log=log)
+                outs.append({"ad": out.name, "cikti": _rel(out)})
+            except Exception as e:
+                traceback.print_exc()
+                errors.append(f"{f.name}: {str(e)[-300:]}")
+                log(f"{f.name} atlandı: {e}")
+        if not outs:
+            raise RuntimeError("Hiçbir video editlenemedi.\n" + "\n".join(errors))
+        return {"ciktilar": outs, "hatalar": errors}
+
+    return jsonify(start_job("toplu", work, sid))
+
+
+@app.post("/api/command")
+def command():
+    body = request.json
+    sid, text = _sid(body.get("stil_id")), body.get("metin", "").strip()
+    if not text:
+        return jsonify({"hata": "Boş komut"}), 400
+    d = stylemod.load(sid)
+    new, reply, do_render, source = ai.interpret(text, d["stil"], d["tur"], _context())
+    override = None
+    if d["tur"] == "sabit" and d["kilitli"]:
+        reply += "\n🔒 Bu stil kilitli: değişiklik sadece bu edite uygulanır, şablon değişmedi."
+        override = new
+    else:
+        stylemod.save(sid, new, label=f"Komut: {text[:50]}")
+    job = None
+    if do_render:
+        try:
+            job = _render_job(sid, bool(body.get("onizleme")), True, override)
+        except RuntimeError as e:
+            reply += f"\n⚠️ {e}"
+    return jsonify({"cevap": reply, "kaynak": source, "is": job, **_style_payload(sid)})
+
+
+# ---------------------------------------------------------------- Video Düzenle modu
+def _edit_key(rel):
+    """Proje anahtarı: projenin açıldığı video (veri klasörüne göre yol)."""
+    p = _safe(rel)
+    if not p.exists() and not editor._path(rel).exists():
+        abort(404, "Video bulunamadı")
+    return rel
+
+
+def _fix_state(st):
+    """Müzik yolunu göreli sakla, var olmayan / izin verilmeyen klipleri at."""
+    f = st["muzik"]["dosya"]
+    if f:
+        try:
+            st["muzik"]["dosya"] = _rel(f) if Path(f).is_absolute() else f
+        except ValueError:
+            st["muzik"]["dosya"] = ""
+    ok = []
+    for c in st["klipler"]:
+        try:
+            p = (config.DATA / c["yol"]).resolve()
+        except (OSError, ValueError):
+            continue
+        if config.WORK.resolve() in p.parents and p.is_file():
+            ok.append(c)
+    st["klipler"] = ok
+    return st
+
+
+def _videos():
+    """Projeye eklenebilecek videolar (ham + çıktılar)."""
+    return [_rel(f) for k in ("ham", "cikti") for f in config.list_media(k)]
+
+
+def _dur_of(rel):
+    p = config.DATA / rel
+    return media.probe(p)["duration"] if p.is_file() else 0.0
+
+
+def _edit_payload(rel, d=None):
+    d = d or editor.load(rel)
+    st = d["durum"]
+    infos = editor.clip_infos(st)
+    durs = [i["duration"] for i in infos]
+    lay, total = editor.layout(st, durs)
+    klipler = []
+    for i, (c, inf) in enumerate(zip(st["klipler"], infos)):
+        klipler.append({"ad": Path(c["yol"]).name, "yol": c["yol"], "sure": round(inf["duration"], 2),
+                        "boyut": f"{inf['width']}x{inf['height']}", "ses": inf["has_audio"], "yok": bool(inf.get("yok")),
+                        "parcalar": editor.keep_segments(c, inf["duration"]), **lay[i]})
+    first = Path(st["klipler"][0]["yol"]).name if st["klipler"] else Path(rel).name
+    return {"kaynak": rel, "ad": first if len(st["klipler"]) <= 1 else f"{first} + {len(st['klipler']) - 1} klip",
+            "durum": st, "klipler": klipler, "ozet": editor.summary(st), "cikis_suresi": round(total, 2),
+            "gecmis": {"geri": len(d["geri"]), "ileri": len(d["ileri"]),
+                       "son": [{"etiket": h["etiket"], "zaman": h["zaman"]} for h in reversed(d["geri"][-8:])]},
+            "muzikler": [{"ad": f.name, "yol": _rel(f)} for f in config.list_media("muzik")]}
+
+
+@app.get("/api/edit")
+def edit_get():
+    return jsonify(_edit_payload(_edit_key(request.args["yol"])))
+
+
+@app.post("/api/edit/save")
+def edit_save():
+    b = request.json
+    rel = _edit_key(b["yol"])
+    d = editor.save(rel, _fix_state(editor.normalize(b["durum"])), b.get("etiket") or "Elle ayar")
+    return jsonify(_edit_payload(rel, d))
+
+
+@app.post("/api/edit/remove")
+def edit_remove():
+    b = request.json
+    rel = _edit_key(b["yol"])
+    d = editor.load(rel)
+    label = next((x["metin"] for x in editor.summary(d["durum"]) if x["anahtar"] == b["anahtar"]), b["anahtar"])
+    d = editor.save(rel, editor.reset_key(d["durum"], b["anahtar"]), f"Kaldırıldı: {label}")
+    return jsonify(_edit_payload(rel, d))
+
+
+@app.post("/api/edit/undo")
+def edit_undo():
+    b = request.json
+    rel = _edit_key(b["yol"])
+    d, label = editor.undo(rel, bool(b.get("ileri")))
+    return jsonify({**_edit_payload(rel, d), "etiket": label})
+
+
+def _edit_job(rel, preview):
+    if not media.ffmpeg_ready() and addons.STATUS.get("ffmpeg", {}).get("durum") == "indiriliyor":
+        raise RuntimeError("FFmpeg daha iniyor, birkaç saniye sonra tekrar dene.")
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        raise RuntimeError("Projede hiç klip yok. Soldaki videolardan ＋ ile ekle.")
+
+    def work(progress, log):
+        out, total = editor.render(st, preview, progress, log)
+        return {"cikti": _rel(out), "ad": out.name, "sure": round(total, 2), "onizleme": preview}
+    return start_job("duzenle_onizleme" if preview else "duzenle", work)
+
+
+@app.post("/api/edit/render")
+def edit_render():
+    b = request.json
+    try:
+        return jsonify(_edit_job(_edit_key(b["yol"]), bool(b.get("onizleme"))))
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+
+@app.post("/api/edit/command")
+def edit_command():
+    b = request.json
+    rel, text = _edit_key(b["yol"]), (b.get("metin") or "").strip()
+    if not text:
+        return jsonify({"hata": "Boş komut"}), 400
+    d = editor.load(rel)
+    infos = editor.clip_infos(d["durum"])
+    clip_info = [{"sira": i + 1, "yol": c["yol"], "kaynak_sure": round(inf["duration"], 2)}
+                 for i, (c, inf) in enumerate(zip(d["durum"]["klipler"], infos))]
+    new, reply, action, source = ai.interpret_edit(text, d["durum"], clip_info, config.list_media("muzik"),
+                                                   _videos(), int(b.get("secili") or 0), _dur_of)
+    old = d["durum"]
+    if action in ("geri", "ileri"):
+        d, _ = editor.undo(rel, action == "ileri")
+    else:
+        d = editor.save(rel, _fix_state(new), f"Komut: {text[:50]}")
+    changed = d["durum"] != old
+    job = None
+    want = ("kaydet" if action == "kaydet" else
+            "onizle" if action == "onizle" or (b.get("oto_onizle") and changed) else None)
+    if want:
+        try:
+            job = _edit_job(rel, want == "onizle")
+        except RuntimeError as e:
+            reply += f"\n⚠️ {e}"
+    return jsonify({**_edit_payload(rel, d), "cevap": reply, "kaynak_ai": source, "is": job})
+
+
+# ---------------------------------------------------------------- güncelleme
+@app.get("/api/update")
+def update_check():
+    if request.args.get("zorla"):
+        updater.check(force=True)
+    return jsonify(updater.info())
+
+
+@app.post("/api/update/apply")
+def update_apply():
+    if not updater.enabled():
+        return jsonify({"hata": "Güncelleme bu kurulumda kapalı."}), 400
+    port = request.host.rsplit(":", 1)[-1]
+
+    def work(progress, log):
+        res = updater.apply(progress, log)
+        updater.restart(int(port) if port.isdigit() else 7860, delay=1.5)
+        return res
+    return jsonify(start_job("guncelleme", work))
+
+
+@app.post("/api/update/page")
+def update_page():
+    url = updater.STATUS.get("sayfa") or (f"https://github.com/{updater.repo()}/releases/latest" if updater.repo() else "")
+    if url.startswith("https://github.com/"):
+        webbrowser.open(url)
+        return jsonify({"tamam": True})
+    return jsonify({"hata": "İndirme sayfası bilinmiyor."}), 400
+
+
+
+@app.get("/api/job/<jid>")
+def job(jid):
+    j = JOBS.get(jid)
+    if not j:
+        abort(404)
+    return jsonify(j)
+
+
+# ---------------------------------------------------------------- başlat
+def _start_server(preferred):
+    """Sunucuyu ana iş parçacığında bağlar (port hatası burada yakalanır), sonra arka planda çalıştırır."""
+    from werkzeug.serving import make_server
+    last, srv = None, None
+    if os.environ.get("GORILDEV_YENIDEN"):   # güncelleme sonrası: eski süreç portu bırakana kadar aynı portu dene
+        for _ in range(60):
+            try:
+                srv = make_server("127.0.0.1", preferred, app, threaded=True)
+                break
+            except (OSError, SystemExit) as e:
+                last = e
+                time.sleep(0.25)
+    for port in ([] if srv else [preferred] + list(range(preferred + 1, preferred + 40)) + [0]):
+        try:
+            srv = make_server("127.0.0.1", port, app, threaded=True)
+            break
+        except (OSError, SystemExit) as e:   # dolu ya da Windows tarafından ayrılmış port
+            last = e
+    if srv is None:
+        raise RuntimeError(f"Yerel sunucu başlatılamadı: {last}")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_port
+    for _ in range(50):                      # gerçekten cevap veriyor mu?
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                return port
+        except OSError:
+            time.sleep(0.1)
+    raise RuntimeError(f"Yerel sunucu {port} portunda cevap vermiyor (güvenlik duvarı/antivirüs engelliyor olabilir).")
+
+
+def _fatal(msg):
+    print("HATA:", msg)
+    log = config.DATA / "gorildev_edit.log"
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, f"{msg}\n\nAyrıntılar: {log}", "Gorildev Edit açılamadı", 0x10)
+        except Exception:
+            pass
+
+
+def main():
+    if sys.stdout is None or "pythonw" in Path(sys.executable).name.lower():
+        log = open(config.DATA / "gorildev_edit.log", "a", encoding="utf-8", buffering=1)
+        sys.stdout = sys.stderr = log
+    print(f"--- Gorildev Edit başlıyor {time.strftime('%Y-%m-%d %H:%M:%S')} ---")
+    try:
+        if not media.ffmpeg_ready():
+            if addons.available("ffmpeg"):
+                addons.ensure_background("ffmpeg")   # ilk açılış: FFmpeg arka planda iner
+            else:
+                print("UYARI: FFmpeg bulunamadı.")
+        port = _start_server(int(os.environ.get("GORILDEV_PORT") or os.environ.get("EDIT_STUDIO_PORT") or "7860"))
+    except Exception as e:
+        traceback.print_exc()
+        if os.environ.get("GORILDEV_KOD"):
+            raise     # güncellenmiş kod açılamadı: başlatıcı kurulumla gelen sürüme döner
+        _fatal(str(e))
+        return
+    print(f"Sürüm {updater.SURUM}" + (f" (güncellenmiş kod: {os.environ['GORILDEV_KOD']})" if os.environ.get("GORILDEV_KOD") else ""))
+    if os.environ.get("GORILDEV_GERI_DONULDU"):
+        print(f"UYARI: {os.environ['GORILDEV_GERI_DONULDU']} sürümü açılamadı, önceki çalışan sürüme ({updater.SURUM}) dönüldü.")
+    if updater.enabled():
+        updater.check_background()
+    url = f"http://127.0.0.1:{port}"
+    print("Sunucu hazır:", url)
+    if "--tarayici" not in sys.argv and "--sunucu" not in sys.argv:
+        try:
+            import webview
+            webview.create_window("Gorildev Edit", url, width=1520, height=940, min_size=(1150, 720),
+                                  background_color="#0f1115")
+            webview.start()
+            return
+        except Exception as e:
+            print("Uygulama penceresi açılamadı, tarayıcıda açılıyor:", e)
+    if "--sunucu" not in sys.argv and not os.environ.get("GORILDEV_YENIDEN"):
+        webbrowser.open(url)
+    print(f"Gorildev Edit çalışıyor: {url}  (kapatmak için Ctrl+C)")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,10 @@
+__pycache__/
+dist/
+build/
+Calisma/
+stiller/
+duzenlemeler/
+.cache/
+*.log
+ayarlar.json
+studio/bilesenler.json

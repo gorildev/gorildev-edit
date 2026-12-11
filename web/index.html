@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gorildev Edit</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">◆</span> Gorildev Edit</div>
+  <div class="app-mode" id="appMode">
+    <button data-mode="sablon" title="Referans editlerin tarzını ham videolara uygula">✨ Şablon Edit</button>
+    <button data-mode="duzenle" title="Tek bir videoyu komutlarla düzenle: kes, hızlandır, döndür, renk, ses, yazı...">✂️ Video Düzenle</button>
+  </div>
+  <div class="style-picker">
+    <span class="sablon-only row gap6">
+      <select id="styleSel" title="Stil seç"></select>
+      <button class="ghost sm" id="btnNewStyle" title="Yeni stil">＋ Yeni stil</button>
+      <span class="sep"></span>
+    </span>
+    <button class="ghost sm" id="btnUndo" title="Geri al (Ctrl+Z)">↶ Geri al</button>
+    <button class="ghost sm" id="btnRedo" title="İleri al (Ctrl+Y)">↷</button>
+  </div>
+  <div class="top-actions">
+    <button id="btnUpdate" class="pill upd hidden" title="Yeni sürüm var">⬆ Güncelleme var</button>
+    <span id="aiPill" class="pill">…</span>
+    <button class="ghost" id="btnSettings">⚙ Ayarlar</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- SOL: klasörler -->
+  <aside class="panel left">
+    <nav id="folderTabs" class="folder-tabs"></nav>
+    <div class="folder-head">
+      <div class="grow">
+        <div id="folderTitle" class="h2"></div>
+        <div id="folderHint" class="hint"></div>
+      </div>
+      <div class="row gap6">
+        <button class="ghost sm" id="btnOpenFolder" title="Klasörü bilgisayarda aç">📂</button>
+        <label class="ghost sm btnlike" title="Dosya ekle">＋<input type="file" id="fileInput" multiple hidden></label>
+      </div>
+    </div>
+    <div id="dropZone" class="file-list"></div>
+  </aside>
+
+  <!-- ORTA -->
+  <section class="center">
+    <div class="viewer">
+      <div class="viewer-title"><span id="viewerName">Önizleme</span><span id="viewerInfo" class="hint"></span></div>
+      <div class="stage"><video id="player" controls playsinline></video>
+        <div id="stageEmpty" class="stage-empty">Soldan bir video seç ya da sağdaki stille edit oluştur.</div>
+      </div>
+    </div>
+
+    <div class="timeline-wrap edit-only" id="editWrap">
+      <div class="timeline-head">
+        <span class="h3">Düzenleme</span>
+        <span id="editInfo" class="hint">Soldan düzenlemek istediğin videoya tıkla.</span>
+        <span class="spacer"></span>
+        <button class="ghost sm" id="btnShowSrc" title="Orijinal videoyu oynat">🎞 Orijinal</button>
+        <button class="ghost sm" id="btnShowPrev" title="Son önizlemeyi oynat">👁 Sonuç</button>
+      </div>
+      <div class="eclips" id="etClips"></div>
+      <div class="hint et-label" id="etLabel"></div>
+      <div class="etrack" id="etTrack"><div class="et-bar" id="etBar"></div><div class="et-head" id="etHead"></div></div>
+      <div class="row gap6 et-tools">
+        <button class="ghost sm" id="btnInHere" title="Video oynatıcıdaki andan başlasın">⟦ Başlangıç = şu an</button>
+        <button class="ghost sm" id="btnOutHere" title="Video oynatıcıdaki anda bitsin">Bitiş = şu an ⟧</button>
+        <span class="sep"></span>
+        <button class="ghost sm" id="btnMarkA" title="Silinecek bölümün başını işaretle">✂ Silme başı (A)</button>
+        <button class="ghost sm" id="btnCutB" title="A'dan oynatıcıdaki ana kadar olan kısmı çıkar">🗑 A'dan buraya kadar sil</button>
+        <span class="spacer"></span>
+        <span class="hint">Klibe tıkla → seç · Sürükle → sırala · Soldaki videoyu şeride sürükle ya da ＋'ya bas → ekle</span>
+      </div>
+    </div>
+
+    <div class="timeline-wrap sablon-only">
+      <div class="timeline-head">
+        <span class="h3">Timeline</span>
+        <span id="planInfo" class="hint">Henüz plan yok.</span>
+        <span class="spacer"></span>
+        <button class="ghost sm" id="btnPlanNew" title="Yeni kurgu planı (kilitli klipler korunur)">🎲 Yeni plan</button>
+        <button class="ghost sm" id="btnReroll" title="Kilitli olmayan klipleri yeniden seç">↻ Kilitsizleri yenile</button>
+        <button class="ghost sm" id="btnLockAll" title="Tüm klipleri kilitle / aç">🔒 Hepsi</button>
+        <button class="primary sm" id="btnRenderPlan" title="Timeline'daki planı olduğu gibi render et">▶ Bu planı render et</button>
+      </div>
+      <div class="timeline" id="timeline">
+        <div class="ruler" id="ruler"></div>
+        <div class="track" id="trackV"><span class="track-label">Video</span></div>
+        <div class="track caps" id="trackC"><span class="track-label">Altyazı</span></div>
+        <div class="track audio" id="trackA"><span class="track-label">Müzik</span></div>
+        <div class="playhead" id="playhead"></div>
+      </div>
+      <div class="hint tl-help">Klibe tıkla → düzenle · Bir klibi başka bir klibin üstüne sürükle → içerikleri yer değiştirir (ritim bozulmaz)</div>
+    </div>
+
+    <div class="bottom">
+      <div class="tabs" id="bottomTabs">
+        <button data-tab="asistan" class="on">💬 Asistan</button>
+        <button data-tab="klip" class="sablon-only">🎬 Klip</button>
+        <button data-tab="altyazi" class="sablon-only">💬 Altyazı</button>
+      </div>
+      <!-- Asistan -->
+      <div class="tabpane" id="pane-asistan">
+        <div id="chatLog" class="chat-log"></div>
+        <div class="chat-input">
+          <input id="chatText" placeholder='Komut yaz… örn: "daha hızlı kes, flash geçiş, siyah beyaz, altyazı ekle, editle"'>
+          <label class="chk sablon-only"><input type="checkbox" id="chkPreview" checked> Hızlı önizleme</label>
+          <button class="primary" id="btnSend">Gönder</button>
+        </div>
+      </div>
+      <!-- Klip -->
+      <div class="tabpane hidden" id="pane-klip"><div id="clipEditor" class="clip-editor"></div></div>
+      <!-- Altyazı -->
+      <div class="tabpane hidden" id="pane-altyazi">
+        <div class="cap-head">
+          <label class="chk"><input type="checkbox" id="chkCapOn"> Bu stilde altyazı göster</label>
+          <span class="spacer"></span>
+          <button class="accent sm" id="btnCapGen">✨ Konuşmayı yazıya dök</button>
+        </div>
+        <div id="capList" class="cap-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SAĞ: video düzenle -->
+  <aside class="panel right edit-only" id="rightEdit">
+    <div class="group">
+      <div class="gt"><span id="edName">Video seçilmedi</span></div>
+      <div class="hint" id="edMeta">Soldaki klasörlerden bir videoya tıkla. Orijinal dosya değişmez, sonuç Çıktılar'a kaydedilir.</div>
+    </div>
+    <div class="render-btns">
+      <button class="primary grow" id="btnEdSave">💾 Kaydet (dışa aktar)</button>
+      <button class="ghost" id="btnEdPrev" title="Yarım çözünürlük, hızlı">👁 Önizle</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="chkAutoPrev" checked> Her komuttan sonra otomatik önizle</label>
+    <div class="group">
+      <div class="gt">Yapılanlar <button class="ghost sm danger" id="btnEdReset" title="Tüm düzenlemeleri sıfırla">Sıfırla</button></div>
+      <div id="edSummary" class="ed-summary"></div>
+    </div>
+    <div id="edInspector" class="inspector"></div>
+    <div class="group">
+      <div class="gt">Geçmiş</div>
+      <div id="edHistory" class="history"></div>
+    </div>
+  </aside>
+
+  <!-- SAĞ: stil -->
+  <aside class="panel right sablon-only">
+    <div class="style-head">
+      <input id="styleName" class="style-name" title="Stil adı">
+      <button class="ghost sm danger" id="btnDelStyle" title="Stili sil">🗑</button>
+    </div>
+    <div class="mode-switch" id="modeSwitch">
+      <button data-m="sabit">🔒 Sabit</button>
+      <button data-m="degisken">🎲 Değişken</button>
+    </div>
+    <div class="mode-desc" id="modeDesc"></div>
+
+    <div class="learn">
+      <div class="hint" id="refInfo"></div>
+      <textarea id="learnNote" rows="2" placeholder="Referanslar hakkında not (isteğe bağlı): örn. 'yazıları değil, renk ve tempoyu al'"></textarea>
+      <div class="row gap6">
+        <button class="accent grow" id="btnLearn">✨ Referanslardan öğren</button>
+        <label class="chk" id="lockWrap" title="Kilitliyken komutlar şablonu değiştirmez"><input type="checkbox" id="chkLock"> Kilitle</label>
+      </div>
+    </div>
+
+    <div class="render-btns">
+      <button class="primary grow" id="btnRender">▶ Bu stille editle</button>
+      <button class="ghost" id="btnRenderPrev" title="Yarım çözünürlük, hızlı">Önizleme</button>
+    </div>
+    <button class="ghost" id="btnBatch" title="Her ham video ayrı ayrı bu stille editlenir">📦 Toplu edit · her videoyu ayrı editle</button>
+
+    <div id="inspector" class="inspector"></div>
+
+    <div class="group">
+      <div class="gt">Son değişiklikler</div>
+      <div id="historyList" class="history"></div>
+    </div>
+    <button class="ghost sm danger" id="btnReset">Stili varsayılana döndür</button>
+  </aside>
+</main>
+
+<div id="jobBar" class="jobbar hidden">
+  <div class="jobtext"><b id="jobTitle"></b> <span id="jobMsg"></span></div>
+  <div class="progress"><div id="jobProg"></div></div>
+</div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="h2">Ayarlar</div>
+    <label class="field">Claude API anahtarı
+      <input id="apiKey" type="password" placeholder="sk-ant-...  (boş bırakırsan yerel asistan çalışır)">
+    </label>
+    <p class="hint">Anahtar sadece bu bilgisayarda saklanır. Anahtar varken yapay zeka referans videolarının karelerine
+      bakar ve serbest Türkçe komutları anlar.</p>
+    <label class="field">Edit müziği <select id="musicSel"></select></label>
+    <label class="field">Altyazı modeli (büyük = daha doğru, daha yavaş) <select id="whisperSel"></select></label>
+    <p class="hint">Altyazı modeli ilk kullanımda bir kez indirilir, sonra internetsiz çalışır.</p>
+    <div class="upd-box">
+      <div class="row gap6"><b>Sürüm <span id="verText"></span></b><span class="spacer"></span>
+        <button class="ghost sm" id="btnCheckUpd">↻ Güncellemeleri denetle</button></div>
+      <div class="hint" id="updText"></div>
+    </div>
+    <p class="hint">Gorildev Edit · Veri klasörü: <code id="dataDir"></code></p>
+    <div class="row gap6 end"><button class="ghost" id="btnCloseModal">Kapat</button><button class="primary" id="btnSaveSettings">Kaydet</button></div>
+  </div>
+</div>
+
+<div id="modalStyle" class="modal hidden">
+  <div class="modal-box">
+    <div class="h2">Yeni stil</div>
+    <label class="field">Stil adı <input id="newStyleName" placeholder="örn. Futbol edit, Vlog, Gece çekimi"></label>
+    <div class="field">Tür
+      <div class="mode-switch" id="newStyleType">
+        <button data-m="sabit">🔒 Sabit</button><button data-m="degisken" class="on">🎲 Değişken</button>
+      </div>
+    </div>
+    <label class="chk"><input type="checkbox" id="chkCopy"> Seçili stilin ayarlarını kopyala</label>
+    <p class="hint">Her stilin kendi referans klasörü olur. Örnek editleri o klasöre koyup "Referanslardan öğren" de.</p>
+    <div class="row gap6 end"><button class="ghost" id="btnCancelStyle">Vazgeç</button><button class="primary" id="btnCreateStyle">Oluştur</button></div>
+  </div>
+</div>
+
+<div id="modalUpd" class="modal hidden">
+  <div class="modal-box">
+    <div class="h2" id="updTitle">Yeni sürüm</div>
+    <div class="upd-notes" id="updNotes"></div>
+    <p class="hint" id="updInfo"></p>
+    <div class="row gap6 end">
+      <button class="ghost" id="btnUpdLater">Sonra</button>
+      <button class="ghost hidden" id="btnUpdPage">İndirme sayfasını aç</button>
+      <button class="primary" id="btnUpdNow">⬆ Güncelle ve yeniden başlat</button>
+    </div>
+  </div>
+</div>
+
+<script src="/web/app.js"></script>
+</body>
+</html>
