@@ -184,4 +184,5 @@ ve 8 geçiş tipi: kesme, fade, flash, zoom, kaydırma, glitch, karartma, karı�
 - Kurulum dosyasını yeniden üretmek için (geliştirici): `GORILDEV_DEPO=kullanici/depo tools/build_windows.sh`
 - Yeni sürüm yayınlamak için: `studio/surum.py` içindeki sürümü artır, `tools/surum_notlari.txt`'yi yaz, sonra
   `GORILDEV_DEPO=kullanici/depo tools/yayinla.sh` (GitHub'da sürüm oluşturur; kurulum dosyası, güncelleme paketi ve
-  `guncelleme.json` yüklenir). Yeni bir Python kütüphanesi eklendiyse `tools/en_az_kurulum.txt`'yi o sürüme çek.
+  `guncelleme.json` yüklenir). Ya da Release açmadan: `DEPO_KLASORU=/yol/gorildev-edit tools/depoya_yayinla.sh`,
+  ardından depoda commit + push (paket depodaki `guncelleme/` klasörüne konur; uygulama iki kanala da bakar). Yeni bir Python kütüphanesi eklendiyse `tools/en_az_kurulum.txt`'yi o sürüme çek.

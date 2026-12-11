@@ -25,6 +25,9 @@ from .surum import SURUM
 
 CONF = Path(__file__).with_name("guncelleme.json")
 API = os.environ.get("GORILDEV_GUNCELLEME_API", "https://api.github.com")
+# İkinci kanal: depodaki guncelleme/ klasörü (sürüm yayınlamadan, düz push ile güncelleme)
+RAW = os.environ.get("GORILDEV_GUNCELLEME_RAW", "https://raw.githubusercontent.com")
+DAL = "main"
 CHECK_FILE = CACHE / "guncelleme_kontrol.json"
 CHECK_EVERY = 6 * 3600
 UA = {"User-Agent": "GorildevEdit-Guncelleyici", "Accept": "application/vnd.github+json"}
@@ -69,6 +72,43 @@ def _get(url, timeout=20):
         return r.read()
 
 
+def _kanal_surumler():
+    """GitHub sürümleri (releases) kanalı."""
+    rel = json.loads(_get(f"{API}/repos/{repo()}/releases/latest"))
+    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
+    if "guncelleme.json" not in assets:
+        raise RuntimeError("sürümde guncelleme.json yok")
+    man = json.loads(_get(assets["guncelleme.json"]))
+    if man.get("dosya") not in assets:
+        raise RuntimeError("güncelleme paketi sürümde bulunamadı")
+    return man, assets[man["dosya"]], rel.get("html_url", "")
+
+
+def _kanal_depo():
+    """Depodaki guncelleme/ klasörü kanalı."""
+    base = f"{RAW}/{repo()}/{DAL}/guncelleme"
+    man = json.loads(_get(f"{base}/guncelleme.json?t={int(time.time())}"))
+    dosya = str(man.get("dosya", ""))
+    if not re.fullmatch(r"[\w.-]+\.zip", dosya):
+        raise RuntimeError("güncelleme bilgisi geçersiz")
+    return man, f"{base}/{dosya}", f"https://github.com/{repo()}"
+
+
+def _en_yeni():
+    """İki kanaldan hangisinde daha yeni sürüm varsa onu döndürür."""
+    bulunan, hatalar = [], []
+    for kanal in (_kanal_surumler, _kanal_depo):
+        try:
+            man, url, sayfa = kanal()
+            surum_tuple(man["surum"]), man["sha256"]
+            bulunan.append((man, url, sayfa))
+        except Exception as e:
+            hatalar.append(str(e))
+    if not bulunan:
+        raise RuntimeError(hatalar[-1] if hatalar else "bilgi alınamadı")
+    return max(bulunan, key=lambda b: surum_tuple(b[0]["surum"]))
+
+
 def check(force=False):
     """GitHub'daki son sürüme bakar. Sonuç STATUS'a da yazılır."""
     global STATUS
@@ -85,13 +125,7 @@ def check(force=False):
         except Exception:
             pass
     try:
-        rel = json.loads(_get(f"{API}/repos/{repo()}/releases/latest"))
-        assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-        if "guncelleme.json" not in assets:
-            raise RuntimeError("sürümde guncelleme.json yok")
-        man = json.loads(_get(assets["guncelleme.json"]))
-        if man.get("dosya") not in assets:
-            raise RuntimeError("güncelleme paketi sürümde bulunamadı")
+        man, zip_url, sayfa = _en_yeni()
         newer = surum_tuple(man["surum"]) > surum_tuple(SURUM)
         if newer and (kod_klasoru() / man["surum"] / ".bozuk").exists():
             # bu sürüm bu bilgisayarda açılamamıştı: tekrar önerme, düzeltilmiş sürümü bekle
@@ -102,7 +136,7 @@ def check(force=False):
         full = newer and surum_tuple(man.get("en_az_kurulum", "0")) > surum_tuple(taban)
         STATUS = {"durum": "var" if newer else "guncel", "yeni_surum": man["surum"], "notlar": man.get("notlar", ""),
                   "boyut_mb": round(man.get("boyut", 0) / 1e6, 1), "tam_kurulum_gerekli": full,
-                  "sayfa": rel.get("html_url", ""), "zip_url": assets[man["dosya"]], "sha256": man["sha256"],
+                  "sayfa": sayfa, "zip_url": zip_url, "sha256": man["sha256"],
                   "boyut": man.get("boyut", 0), "denetlendi": time.time()}
         CHECK_FILE.parent.mkdir(parents=True, exist_ok=True)
         CHECK_FILE.write_text(json.dumps({"zaman": time.time(), "mevcut": SURUM, "sonuc": STATUS}), encoding="utf-8")
