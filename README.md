@@ -136,18 +136,34 @@ Elle kesme: şeritten klibi seç, altındaki kaynak şeridine tıklayıp videoyu
 **⟦ Başlangıç = şu an**, **Bitiş = şu an ⟧** ya da **✂ Silme başı (A)** → **🗑 A'dan buraya kadar sil**. Yapılan her şey
 "Yapılanlar" listesinde görünür, ✕ ile tek tek geri alınır; ↶ / Ctrl+Z da çalışır.
 
-### Sağ panel sekmeleri (3.3)
+### Sağ panel sekmeleri (3.4)
+
+Gruplar başlıklarına tıklayarak katlanır; hangilerinin kapalı olduğu hatırlanır.
 
 | Sekme | İçinde |
 |---|---|
-| ✂ Düzenle | 🧠 Akıllı kurgu düğmeleri, seçili klibin kesimi, hızı, 🎥 kamera hareketi, geçişi; görüntü, format, renk, solma |
-| 🔊 Ses | Ses/müzik seviyesi, dengeleme, müziği otomatik kısma, 🎙 ses değiştirici, 🔔 ses efekti kütüphanesi (▶ dinle, isme bas → oynatıcıdaki ana ekle), her geçişe otomatik ses, altyazı |
-| ✨ Efekt & Yazı | Görüntü efektleri (oynatıcıdaki an / her geçiş / tüm video), animasyonlu yazı ekleme, resim içinde resim, yeşil ekran, logo |
-| 💾 Dışa aktar | Kalite (taslak / normal / yüksek), birden fazla formatta kaydetme, 📁 projeler (adla kaydet, aç, sil), kısayollar |
+| 🪄 Hızlı | Tek tıkla şablonlar (TikTok viral, Vlog, Futbol, Ürün tanıtımı, Doğum günü, Sinematik, Komik), 🧠 akıllı kurgu, 🖼 kapak resmi (thumbnail) |
+| ✂ Kurgu | Seçili klibin kesimi, hızı, 📈 hız rampası, kamera hareketi, geçişi; format, renk, görüntü, solma |
+| 🎵 Ses | 🎼 müzik kütüphanesi (▶ dinle, Kullan), ses/müzik seviyesi, ses efektleri, ses değiştirici |
+| 🅣 Yazı | Yazı ekleme (9 konumlu ızgara), yazılar, 😀 çıkartma & emoji, abone ol / geri sayım, altyazı stili (klasik, kutulu CapCut, neon, sade), emoji, kelime düzeltme, ▬ ilerleme çubuğu |
+| ✨ Efekt | Görüntü efektleri, resim içinde resim, yeşil ekran, logo |
+| 💾 Aktar | Kalite, birden fazla formatta kaydetme, projeler, kısayollar |
+
+### Katman şeridi (3.4)
+
+Klip şeridinin altında yazılar, çıkartmalar, efektler, ses efektleri ve katmanlar sonuç videosunun zamanına göre
+renkli satırlarda görünür. Bir öğeyi **sürükle** → zamanını değiştir, **kenarından sürükle** → uzat/kısalt,
+**tıkla** → seç (**Delete** ile sil). Önizleme oynarken beyaz çizgi nerede olduğunu gösterir; boş yere tıklamak
+önizlemede o ana gider.
+
+Komutla da olur: "sağ üste kalp emojisi koy", "5. saniyede abone ol animasyonu", "3 2 1 geri sayım ekle",
+"ilerleme çubuğu ekle", "altyazıyı kutulu yap", "altyazıda 'selem' yerine 'selam' yaz", "ilk klibe hız rampası",
+"lofi müzik koy", "tiktok şablonu uygula", "'İNANILMAZ' başlıklı kapak yap".
 
 Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **Boşluk** oynat/durdur, **← →** 1 sn
 (Shift ile 5 sn), **I / O** başlangıç/bitiş, **A** silme başı, **B** A'dan buraya sil, **P** önizle, **Ctrl+S** kaydet,
-**Ctrl+Z / Ctrl+Y** geri/ileri al, **1–4** panel sekmeleri, **/** komut kutusu, **?** kısayol listesi.
+**Ctrl+Z / Ctrl+Y** geri/ileri al, **1–6** panel sekmeleri, **Delete** şeritte seçili öğeyi sil, **/** komut kutusu,
+**?** kısayol listesi.
 
 ## ⬆ Güncellemeler
 

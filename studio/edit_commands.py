@@ -124,7 +124,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         return fresh, "Tüm düzenlemeleri sıfırladım (klipler duruyor, ayarları orijinal haline döndü).", None
 
     quoted = re.search(r"[\"“”'‘’«](.+?)[\"“”'‘’»]", raw)
-    text_mode = quoted and _has(t0, "yazi", "metin", "baslik", "text", "yaz")
+    text_mode = quoted and _has(t0, "yazi", "metin", "baslik", "text", "yaz") \
+        and not _has(t0, "kapak", "thumbnail", "balon", "emoji", "cikartma", "sticker", "altyazi", "alt yazi")
     scan = _norm(raw.replace(quoted.group(0), " ")) if quoted else t0   # tırnak içi metin komut sayılmasın
 
     clips = s["klipler"]
@@ -144,7 +145,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
 
     # ------------------------------------------------ klip ekleme / çıkarma / sıralama
     add_verb = _has(t, "ekle", "koy", "birlestir", "ardina", "arkasina", "pesine", "getir", "yanina")
-    if add_verb and not text_mode and not (it["layer"] or it["logo"] or it["sfx"] or it["vfx"] or it["gecis_sesi"]):
+    if add_verb and not text_mode and not (it["layer"] or it["logo"] or it["sfx"] or it["vfx"] or it["gecis_sesi"]
+                                           or it["cikartma"] or it["sablon"] or it["ilerleme"] or it["kapak"]
+                                           or it["muzik_lib"] or it["rampa"]):
         pos = n
         g0 = clips[1]["gecis"] if n > 1 else "kesme"       # yeni klipler mevcut geçişi alsın
 
@@ -308,7 +311,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
     m = re.search(NUM + r"\s*(?:kat|x)\b", t) or re.search(r"\bx\s*" + NUM, t)
     m_pct = re.search(r"%\s*" + NUM, t)
     if n and _has(t, "hiz", "hizlandir", "yavaslat", "agir cekim", "slow", "hizli", "yavas") and not _has(t, "kes", "tempo") \
-            and not (it["vfx"] or it["kb"] or it["quality"] or it["beat"] or it["ozet"]):
+            and not (it["vfx"] or it["kb"] or it["quality"] or it["beat"] or it["ozet"] or it["rampa"] or it["rampa_rm"]
+                     or it["sablon"]):
         for i in targets:
             c = clips[i]
             if _has(t, "normal hiz", "hizi sifirla", "hizi normal", "normal hizda"):
@@ -480,7 +484,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         done.append("gürültü azaltma " + ("açık" if a["gurultu_azalt"] else "kapalı"))
 
     # ------------------------------------------------ müzik
-    if _has(t, "muzik", "muzig", "sarki", "fon muzigi") and not (it["beat"] or it["duck"] or it["sfx"]):
+    if _has(t, "muzik", "muzig", "sarki", "fon muzigi") and not (it["beat"] or it["duck"] or it["sfx"] or it["muzik_lib"]
+                                                               or it["sablon"] or it["cikartma"]):
         mu = s["muzik"]
         if _has(t, "kaldir", "sil", "istemiyorum", "olmasin", "cikar", "kapat"):
             mu["dosya"] = ""
@@ -497,7 +502,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                 mu["dosya"] = str(chosen)
                 done.append(f"müzik: {chosen.name}")
             elif not music_files and not mu["dosya"]:
-                done.append("müzik eklenemedi: önce soldaki Müzik klasörüne bir şarkı ekle")
+                mu["dosya"] = "kutuphane:lofi"
+                done.append("müzik: 🎼 Lo-fi (hazır kütüphaneden; kendi şarkını Müzik klasörüne koyabilirsin)")
             pct = re.search(r"%\s*" + NUM, t)
             if pct:
                 mu["seviye"] = round(_clip(_num(pct[1]) / 100, 0, 2), 2)
@@ -528,6 +534,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                      ("orta", ("ortada", "ortaya"))):
             if _has(t, *w):
                 y["konum"] = k
+        corner = next((k for w, k in edit_extra.TEXT_POS if _has(t, w) and k not in ("ust", "alt", "orta")), None)
+        if corner and not _has(t, "kayarak", "kaysin", "gelsin"):
+            y["konum"] = corner
         for w, c in COLOR_WORDS.items():
             if _has(t, w + " renk", w + " yazi", w + " ile", w + " olsun", w + " renkli"):
                 y["renk"] = c
@@ -563,7 +572,36 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
             done.append(f"solma: {'giriş ' if start else ''}{'çıkış ' if end else ''}{v:g} sn")
 
     # ------------------------------------------------ altyazı
-    if _has(t, "altyazi", "alt yazi"):
+    if _has(t, "altyazi", "alt yazi") and quoted and _has(t, "yerine", "duzelt", "olarak", "yap", "degistir", "sil"):
+        qs = re.findall(r"[\"“”'‘’«](.+?)[\"“”'‘’»]", raw)
+        fx = s["altyazi"]["duzeltmeler"]
+        if len(qs) >= 2:
+            eski, yeni = (qs[0], qs[1])
+            fx.append({"eski": eski, "yeni": yeni})
+            done.append(f'altyazı düzeltmesi: "{eski}" → "{yeni}"')
+        elif _has(t, "sil", "kaldir", "cikar"):
+            fx.append({"eski": qs[0], "yeni": ""})
+            done.append(f'altyazıdan "{qs[0]}" silinecek')
+    elif _has(t, "altyazi", "alt yazi"):
+        c = s["altyazi"]
+        stil = next((k for w, k in ((("kutulu", "capcut", "kutu"), "kutu"), (("neon", "parlayan"), "neon"),
+                                    (("sade", "duz", "golgeli"), "sade"), (("klasik", "konturlu", "normal stil"), "klasik"))
+                     if _has(t, *w)), None)
+        emo = _has(t, "emoji")
+        if (stil or emo) and not _has(t, "kapat", "kaldir", "sil", "istemiyorum") or (emo and _has(t, "ekle")):
+            c["aktif"] = True
+            if stil:
+                c["stil"] = stil
+            if emo:
+                c["emoji"] = True
+            done.append("altyazı stili: " + (editor.ALTYAZI_STIL_AD[stil] if stil else editor.ALTYAZI_STIL_AD[c["stil"]])
+                        + (" + otomatik emoji" if emo else ""))
+            c = None
+        elif emo and _has(t, "kapat", "kaldir", "sil", "istemiyorum"):
+            c["emoji"] = False
+            done.append("altyazı emojileri kapatıldı")
+            c = None
+    if _has(t, "altyazi", "alt yazi") and not (quoted and _has(t, "yerine", "duzelt", "olarak", "yap", "degistir", "sil")) and c is not None:
         c = s["altyazi"]
         c["aktif"] = not neg or _has(t, "ekle")
         if _has(t, "kelime kelime", "tek kelime"):
@@ -597,6 +635,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         reply = "Tamam: " + ", ".join(done) + "."
     elif action == "kaydet":
         reply = "Videoyu kaydediyorum."
+    elif action == "kapak":
+        reply = "Kapak resmi hazırlanıyor: videodaki en iyi kareyi seçip başlığı yazıyorum."
     elif action == "kaydet_hepsi":
         reply = "Videoyu 9:16, 16:9 ve 1:1 formatlarında kaydediyorum."
     elif action == "onizle":

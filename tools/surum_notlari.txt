@@ -1,3 +1,23 @@
+Sürüm 3.4.0: büyük güncelleme + sade arayüz
+🪄 TEK TIKLA ŞABLONLAR
+• TikTok viral, Vlog, Futbol edit, Ürün tanıtımı, Doğum günü, Sinematik, Komik: format, geçiş, müzik, efekt ve altyazıyı birlikte ayarlar.
+🎼 MÜZİK KÜTÜPHANESİ
+• Telifsiz 7 parça: Trap, Lo-fi, Epik, Gerilim, Eğlenceli, House, Duygusal. Dinle, tek tıkla kullan.
+📈 HIZ RAMPASI
+• Gittikçe hızlanan / yavaşlayan, hızlı → ağır çekim → hızlı, montaj ve daha fazlası.
+😀 ÇIKARTMA VE ANİMASYONLAR
+• 20+ çıkartma ve emoji (kalp, ateş, şimşek, gülen yüz, 100, YENİ, WOW, konuşma balonu...), 9 konumda, zıplayarak gelir.
+• Abone ol animasyonu (tık + zil sesiyle), 3-2-1 geri sayım, ilerleme çubuğu.
+💬 ALTYAZI STİLLERİ
+• Kutulu vurgu (CapCut tarzı), neon, sade; kelimeye uygun emoji; yanlış kelimeleri düzeltme.
+🅣 YAZI KONUMU
+• Yazılar artık 9 konuma (köşeler dahil) yerleşir.
+🖼 KAPAK RESMİ
+• Videodaki en iyi kareyi seçip büyük başlıklı kapak (thumbnail) yapar.
+🎛 SADE VE YENİ ARAYÜZ
+• Katman şeridi: yazı, çıkartma, efekt ve sesleri sürükleyerek taşı, kenarından uzat, Delete ile sil.
+• 6 sekmeli düzenli sağ panel, katlanabilir gruplar, sadeleşen düzenleme alanı.
+
 Sürüm 3.3.0: büyük güncelleme
 🔔 SES EFEKTLERİ
 • 25 hazır ses efekti: whoosh, swoosh, riser, boom, pop, ding, zil, bildirim, alkış, kamera, daktilo, coin, lazer, yanlış/doğru cevap, kalp atışı, boing, glitch, plak cızırtısı...

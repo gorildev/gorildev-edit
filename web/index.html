@@ -52,6 +52,7 @@
       <div class="viewer-title"><span id="viewerName">Önizleme</span><span id="viewerInfo" class="hint"></span></div>
       <div class="stage"><video id="player" controls playsinline></video>
         <div id="stageEmpty" class="stage-empty">Soldan bir video seç ya da sağdaki stille edit oluştur.</div>
+        <div id="stageImg" class="stage-img hidden" title="Kapatmak için tıkla"><img alt="Kapak"><span class="hint">Kapak · tıkla → kapat</span></div>
       </div>
     </div>
 
@@ -63,18 +64,18 @@
         <button class="ghost sm" id="btnShowSrc" title="Orijinal videoyu oynat">🎞 Orijinal</button>
         <button class="ghost sm" id="btnShowPrev" title="Son önizlemeyi oynat">👁 Sonuç</button>
       </div>
-      <div class="eclips" id="etClips"></div>
-      <div class="hint et-label" id="etLabel"></div>
-      <div class="etrack" id="etTrack"><div class="et-bar" id="etBar"></div><div class="et-head" id="etHead"></div></div>
-      <div class="row gap6 et-tools">
-        <button class="ghost sm" id="btnInHere" title="Video oynatıcıdaki andan başlasın">⟦ Başlangıç = şu an</button>
-        <button class="ghost sm" id="btnOutHere" title="Video oynatıcıdaki anda bitsin">Bitiş = şu an ⟧</button>
-        <span class="sep"></span>
-        <button class="ghost sm" id="btnMarkA" title="Silinecek bölümün başını işaretle">✂ Silme başı (A)</button>
-        <button class="ghost sm" id="btnCutB" title="A'dan oynatıcıdaki ana kadar olan kısmı çıkar">🗑 A'dan buraya kadar sil</button>
-        <span class="spacer"></span>
-        <span class="hint">Klibe tıkla → seç · Sürükle → sırala · Soldaki videoyu şeride sürükle ya da ＋'ya bas → ekle</span>
+      <div class="eclips" id="etClips" title="Klibe tıkla → seç · Sürükle → sırala · Soldaki videoyu buraya sürükle → ekle"></div>
+      <div class="ly-wrap hidden" id="etLayers"></div>
+      <div class="trim-row">
+        <div class="etrack" id="etTrack" title="Seçili klibin orijinali · tıkla → o ana git · kırmızı = çıkarılan"><div class="et-bar" id="etBar"></div><div class="et-head" id="etHead"></div></div>
+        <div class="row gap6 et-tools">
+          <button class="ghost sm" id="btnInHere" title="Seçili klip oynatıcıdaki andan başlasın (I)">⟦ Baş</button>
+          <button class="ghost sm" id="btnOutHere" title="Seçili klip oynatıcıdaki anda bitsin (O)">Son ⟧</button>
+          <button class="ghost sm" id="btnMarkA" title="Silinecek bölümün başını işaretle (A)">✂ A</button>
+          <button class="ghost sm" id="btnCutB" title="A'dan oynatıcıdaki ana kadar olan kısmı çıkar (B)">🗑 A→B sil</button>
+        </div>
       </div>
+      <div class="hint et-label" id="etLabel"></div>
     </div>
 
     <div class="timeline-wrap sablon-only">
@@ -128,24 +129,24 @@
 
   <!-- SAĞ: video düzenle -->
   <aside class="panel right edit-only" id="rightEdit">
-    <div class="group">
-      <div class="gt"><span id="edName">Video seçilmedi</span></div>
+    <div class="ed-card">
+      <div class="ed-card-name" id="edName">Video seçilmedi</div>
       <div class="hint" id="edMeta">Soldaki klasörlerden bir videoya tıkla. Orijinal dosya değişmez, sonuç Çıktılar'a kaydedilir.</div>
+      <div class="render-btns">
+        <button class="primary grow" id="btnEdSave">💾 Kaydet</button>
+        <button class="ghost" id="btnEdPrev" title="Yarım çözünürlük, hızlı (P)">👁 Önizle</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="chkAutoPrev" checked> Her değişiklikten sonra otomatik önizle</label>
     </div>
-    <div class="render-btns">
-      <button class="primary grow" id="btnEdSave">💾 Kaydet (dışa aktar)</button>
-      <button class="ghost" id="btnEdPrev" title="Yarım çözünürlük, hızlı">👁 Önizle</button>
-    </div>
-    <label class="chk"><input type="checkbox" id="chkAutoPrev" checked> Her komuttan sonra otomatik önizle</label>
-    <div class="group">
-      <div class="gt">Yapılanlar <button class="ghost sm danger" id="btnEdReset" title="Tüm düzenlemeleri sıfırla">Sıfırla</button></div>
+    <details class="group fold" id="foldSummary" open>
+      <summary class="gt"><span>Yapılanlar <span class="cnt" id="edCount"></span></span><button class="ghost sm danger" id="btnEdReset" title="Tüm düzenlemeleri sıfırla">Sıfırla</button></summary>
       <div id="edSummary" class="ed-summary"></div>
-    </div>
+    </details>
     <div id="edInspector" class="inspector"></div>
-    <div class="group">
-      <div class="gt">Geçmiş</div>
+    <details class="group fold">
+      <summary class="gt">Geçmiş</summary>
       <div id="edHistory" class="history"></div>
-    </div>
+    </details>
   </aside>
 
   <!-- SAĞ: stil -->

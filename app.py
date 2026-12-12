@@ -17,11 +17,25 @@ from flask import Flask, jsonify, request, send_file, abort, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, sfx, updater, style as stylemod  # noqa: E402
+from studio import cikartma, kapak, muzik, sablonlar  # noqa: E402
 
 config.ensure_dirs()
 stylemod.ensure_defaults()
 WEB = config.ROOT / "web"
 app = Flask(__name__, static_folder=None)
+
+
+def _warm_library():
+    """Hazır müzik parçalarını arka planda önceden üretir (ilk dinleme beklemesin)."""
+    time.sleep(8)
+    for k in muzik.KUTUPHANE:
+        try:
+            muzik.path(k)
+        except Exception:
+            traceback.print_exc()
+
+
+threading.Thread(target=_warm_library, daemon=True).start()
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3
 
 # ---------------------------------------------------------------- işler (arka plan)
@@ -558,7 +572,8 @@ def _edit_payload(rel, d=None):
             "durum": st, "klipler": klipler, "ozet": editor.summary(st), "cikis_suresi": round(total, 2),
             "gecmis": {"geri": len(d["geri"]), "ileri": len(d["ileri"]),
                        "son": [{"etiket": h["etiket"], "zaman": h["zaman"]} for h in reversed(d["geri"][-8:])]},
-            "muzikler": [{"ad": f.name, "yol": _rel(f)} for f in config.list_media("muzik")]}
+            "muzikler": [{"ad": f.name, "yol": _rel(f)} for f in config.list_media("muzik")]
+            + [{"ad": "🎼 " + m["ad"], "yol": m["anahtar"], "kutuphane": True} for m in muzik.catalog()]}
 
 
 @app.get("/api/edit")
@@ -618,6 +633,53 @@ def _edit_job(rel, preview, formatlar=None, kalite=None):
     return start_job("duzenle_onizleme" if preview else "duzenle", work)
 
 
+def _kapak_job(rel, baslik="", renk="sari", konum="alt", stk=None):
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        raise RuntimeError("Projede hiç klip yok.")
+
+    def work(progress, log):
+        progress(20, "En iyi kare seçiliyor")
+        out, t = kapak.make(st, baslik, renk, konum, stk)
+        progress(100, f"Kapak hazır: {out.name}")
+        return {"cikti": _rel(out), "ad": out.name, "kapak": True, "zaman": round(t, 2)}
+    return start_job("kapak", work)
+
+
+@app.post("/api/edit/kapak")
+def edit_kapak():
+    b = request.json
+    try:
+        return jsonify(_kapak_job(_edit_key(b["yol"]), (b.get("baslik") or "").strip()[:80], b.get("renk") or "sari",
+                                  b.get("konum") or "alt", b.get("cikartma") or None))
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+
+@app.get("/api/resim")
+def image_file():
+    p = _safe(request.args["yol"])
+    if not p.is_file() or p.suffix.lower() not in config.IMAGE_EXT:
+        abort(404)
+    return send_file(p, max_age=60)
+
+
+@app.post("/api/edit/sablon")
+def edit_sablon():
+    b = request.json
+    rel, key = _edit_key(b["yol"]), b.get("sablon")
+    if key not in sablonlar.SABLONLAR:
+        return jsonify({"hata": "Böyle bir şablon yok"}), 400
+    d = editor.load(rel)
+    st = d["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Önce projeye bir video ekle"}), 400
+    has_music = bool(st["muzik"]["dosya"]) and not st["muzik"]["dosya"].startswith(muzik.PREFIX)
+    new = sablonlar.apply(st, key, [_dur_of(c["yol"]) for c in st["klipler"]], has_music)
+    d = editor.save(rel, _fix_state(new), f"Şablon: {sablonlar.SABLONLAR[key][0]}")
+    return jsonify({**_edit_payload(rel, d), "mesaj": f"{sablonlar.SABLONLAR[key][0]} şablonu uygulandı. Beğenmezsen ↶ ile geri al."})
+
+
 @app.post("/api/edit/render")
 def edit_render():
     b = request.json
@@ -651,6 +713,14 @@ def edit_command():
     job = None
     want = ("kaydet" if action in ("kaydet", "kaydet_hepsi") else
             "onizle" if action == "onizle" or (b.get("oto_onizle") and changed) else None)
+    if action == "kapak":
+        import re as _re
+        q = _re.search(r"[\"“”'‘’«](.+?)[\"“”'‘’»]", text)
+        try:
+            job = _kapak_job(rel, q.group(1) if q else "")
+        except RuntimeError as e:
+            reply += f"\n⚠️ {e}"
+        want = None
     if want:
         try:
             job = _edit_job(rel, want == "onizle", ["9:16", "16:9", "1:1"] if action == "kaydet_hepsi" else None)
@@ -665,7 +735,28 @@ def sfx_list():
     return jsonify({"yerlesik": sfx.catalog(),
                     "kullanici": [{"ad": f.stem, "yol": _rel(f)} for f in config.list_media("sfx")],
                     "gecisler": editor.GECIS_AD, "efektler": editor.EFEKT_AD, "animasyonlar": editor.ANIM_AD,
-                    "ses_efektleri": editor.SES_EFEKT_AD, "hareketler": editor.HAREKET_AD, "konumlar": editor.KONUM_AD})
+                    "ses_efektleri": editor.SES_EFEKT_AD, "hareketler": editor.HAREKET_AD, "konumlar": editor.KONUM_AD,
+                    "rampalar": editor.RAMPA_AD, "yazi_konumlari": editor.YAZI_KONUM_AD,
+                    "altyazi_stilleri": editor.ALTYAZI_STIL_AD, "muzik": muzik.catalog(), "cikartmalar": cikartma.catalog(),
+                    "sablonlar": sablonlar.catalog()})
+
+
+@app.get("/api/cikartma")
+def sticker_png():
+    ad = request.args.get("ad", "")
+    if ad not in cikartma.CIKARTMALAR:
+        abort(404)
+    px = int(request.args.get("px", 96))
+    return send_file(cikartma.png(ad, max(24, min(400, px)), request.args.get("metin", "")[:40]),
+                     mimetype="image/png", max_age=86400)
+
+
+@app.get("/api/muzik/dinle")
+def music_play():
+    p = muzik.resolve(request.args.get("ad", ""))
+    if not p or not str(request.args.get("ad", "")).startswith(muzik.PREFIX):
+        abort(404)
+    return send_file(p, mimetype="audio/wav", conditional=True, max_age=86400)
 
 
 @app.get("/api/sfx/dinle")

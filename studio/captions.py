@@ -152,10 +152,14 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
 
     cfg = style["altyazi"]
     size = max(14, int(cfg["boyut"] * W / 1080))
-    band_h = _even(size * 3.6)
+    stil = cfg.get("stil", "klasik")
+    emoji_on = bool(cfg.get("emoji"))
+    band_h = _even(size * (5.2 if emoji_on else 3.6))
     center = {"alt": 0.74, "orta": 0.5, "ust": 0.2}[cfg["konum"]]
     y0 = max(0, min(H - band_h, _even(H * center - band_h / 2)))
     base_c, hi_c = _color(cfg["renk"]), _color(cfg["vurgu"], (255, 221, 0))
+    if cfg.get("stil") == "neon" and cfg["vurgu"] in ("sari", "yellow"):
+        hi_c = (255, 60, 200)                                  # neon için sarı yerine pembe parıltı
     fonts = {}
 
     def font(sz):
@@ -174,12 +178,21 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
 
     blank = save(Image.new("RGBA", (W, band_h), (0, 0, 0, 0)))
 
-    def draw(words, active, scale):
+    emo_cache = {}
+
+    def emoji_img(key, px):
+        from . import cikartma
+        if (key, px) not in emo_cache:
+            emo_cache[(key, px)] = cikartma.image(key, px)
+        return emo_cache[(key, px)]
+
+    def draw(words, active, scale, emo=None, emo_scale=1.0):
+        from PIL import ImageFilter
         img = Image.new("RGBA", (W, band_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
         f = font(size)
         texts = [_upper_tr(w["w"]) if cfg["buyuk_harf"] else w["w"] for w in words]
-        space = d.textlength(" ", font=f)
+        space = d.textlength(" ", font=f) * (1.8 if stil == "kutu" else 1.0)
         widths = [d.textlength(t, font=f) for t in texts]
         lines, cur, cw = [], [], 0.0
         for i, wd in enumerate(widths):
@@ -191,9 +204,11 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
         if cur:
             lines.append(cur)
         lines = lines[-2:]
-        lh = size * 1.18
-        top = band_h / 2 - lh * len(lines) / 2
+        lh = size * (1.32 if stil == "kutu" else 1.18)
+        top = band_h / 2 - lh * len(lines) / 2 + (size * 0.7 if emoji_on else 0)
         stroke = max(2, size // 11)
+        glow = Image.new("RGBA", (W, band_h), (0, 0, 0, 0)) if stil == "neon" else None
+        gd = ImageDraw.Draw(glow) if glow else None
         for li, line in enumerate(lines):
             lw = sum(widths[i] for i in line) + space * (len(line) - 1)
             x = (W - lw) / 2
@@ -204,11 +219,41 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
                 ff = font(sz)
                 col = hi_c if (is_act and len(words) > 1) else base_c
                 cx = x + widths[i] / 2
-                d.text((cx + size * 0.04, yc + size * 0.07), texts[i], font=ff, anchor="mm",
-                       fill=(0, 0, 0, 150), stroke_width=stroke, stroke_fill=(0, 0, 0, 150))
-                d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=col + (255,),
-                       stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+                if stil == "kutu":
+                    if is_act:
+                        bw = d.textlength(texts[i], font=ff)
+                        pad = size * 0.16
+                        d.rounded_rectangle([cx - bw / 2 - pad, yc - sz * 0.62, cx + bw / 2 + pad, yc + sz * 0.62],
+                                            radius=size * 0.22, fill=hi_c + (255,))
+                        d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=(15, 15, 20, 255))
+                    else:
+                        d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=base_c + (255,),
+                               stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+                elif stil == "neon":
+                    gc = hi_c if base_c == (255, 255, 255) else base_c
+                    tc = tuple(int(255 * 0.45 + v * 0.55) for v in hi_c) if is_act and len(words) > 1 else (255, 255, 255)
+                    gd.text((cx, yc), texts[i], font=ff, anchor="mm", fill=gc + (255,), stroke_width=stroke * (3 if is_act else 2),
+                            stroke_fill=gc + (255,))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=tc + (255,),
+                           stroke_width=max(1, stroke // 2), stroke_fill=gc + (255,))
+                elif stil == "sade":
+                    d.text((cx + size * 0.03, yc + size * 0.05), texts[i], font=ff, anchor="mm", fill=(0, 0, 0, 170))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=col + (255,))
+                else:
+                    d.text((cx + size * 0.04, yc + size * 0.07), texts[i], font=ff, anchor="mm",
+                           fill=(0, 0, 0, 150), stroke_width=stroke, stroke_fill=(0, 0, 0, 150))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=col + (255,),
+                           stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
                 x += widths[i] + space
+        if glow is not None:
+            glow = glow.filter(ImageFilter.GaussianBlur(size * 0.18))
+            glow.alpha_composite(glow)
+            glow.alpha_composite(img)
+            img = glow
+        if emo:
+            px = max(8, int(size * 1.25 * emo_scale))
+            e = emoji_img(emo, px)
+            img.alpha_composite(e, (int(W / 2 - e.width / 2), int(max(0, top - size * 0.15 - e.height))))
         return save(img)
 
     seq = []  # (dosya, süre)
@@ -223,6 +268,10 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
             seq.append((blank, ch["bas"] - t))
             t = ch["bas"]
         mode = cfg["mod"]
+        emo = None
+        if emoji_on:
+            from . import cikartma
+            emo = next((e for e in (cikartma.emoji_for(w["w"]) for w in ws) if e), None)
         events = ([(ch["bas"], ch["son"], None)] if mode == "cumle" else
                   [(max(w["bas"], ch["bas"]) if i else ch["bas"],
                     ws[i + 1]["bas"] if i + 1 < len(ws) else ch["son"], i) for i, w in enumerate(ws)])
@@ -233,11 +282,13 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
             show = [ws[idx]] if mode == "kelime" else ws
             act = 0 if mode == "kelime" else idx
             pop_frames = pops if (mode != "cumle" or s == ch["bas"]) else []
-            for sc in pop_frames:
+            first = s == ch["bas"]
+            for k, sc in enumerate(pop_frames):
                 if e - s > fdur * 1.5:
-                    seq.append((draw(show, act, sc) if mode != "cumle" else draw(show, None, 1.0), fdur))
+                    es = (0.4, 0.8, 1.1)[k] if first else 1.0
+                    seq.append((draw(show, act, sc, emo, es) if mode != "cumle" else draw(show, None, 1.0, emo, es), fdur))
                     s += fdur
-            seq.append((draw(show, act, 1.0), e - s))
+            seq.append((draw(show, act, 1.0, emo), e - s))
             t = e
     if total > t:
         seq.append((blank, total - t))

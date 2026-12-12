@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import editor, sfx
+from . import cikartma, editor, muzik, sablonlar, sfx
 from .local_ai import _norm, _has
 
 NUM = r"(\d+(?:[.,]\d+)?)"
@@ -54,6 +54,16 @@ POS_WORDS = (("sag ust", "sag_ust"), ("sol ust", "sol_ust"), ("sag alt", "sag_al
              ("tam ekran", "tam"), ("tum ekran", "tam"), ("ortaya", "orta"), ("ortada", "orta"))
 LAYER_CTX = ("kose", "pip", "resim icinde", "kucuk pencere", "yesil ekran", "green screen", "greenscreen", "katman",
              "ustune", "uzerine", "overlay", "kroma", "chroma")
+RAMPA_WORDS = ((("gittikce hizlan", "hizlanarak", "yavastan hizliya", "giderek hizlan"), "hizlan"),
+               (("gittikce yavasla", "yavaslayarak", "hizlidan yavasa", "giderek yavasla"), "yavasla"),
+               (("agir hizli agir", "yavas hizli yavas", "yavaslayip hizlan"), "yavas_hizli"),
+               (("montaj rampa", "edit rampa", "sonda agir cekim", "sonu agir cekim"), "montaj"),
+               (("hizli agir hizli", "hizlanip yavasla", "hiz rampa", "rampa", "velocity"), "vurus"))
+TEXT_POS = (("sag ust", "sag_ust"), ("sol ust", "sol_ust"), ("sag alt", "sag_alt"), ("sol alt", "sol_alt"),
+            ("saga", "sag"), ("sagda", "sag"), ("sag tarafa", "sag"), ("sola", "sol"), ("solda", "sol"),
+            ("sol tarafa", "sol"), ("uste", "ust"), ("ustte", "ust"), ("yukari", "ust"), ("alta", "alt"),
+            ("altta", "alt"), ("asagi", "alt"), ("ortaya", "orta"), ("ortada", "orta"), ("merkez", "orta"))
+STICKER_CTX = ("emoji", "cikartma", "sticker", "ikon", "simge", "isaret", "rozet", "balon", "surat", "yuz ifade")
 SMART_SIL = ("bosluk", "sessiz yer", "sessiz kisim", "sessizlik", "duraksama", "olu an", "nefes yer", "bos kisim",
              "bos yer", "sessiz an", "konusmayan yer")
 SMART_OZET = ("ozet", "en iyi an", "highlight", "en guzel an", "en heyecanli", "one cikan", "en iyi kisim",
@@ -130,7 +140,36 @@ def intents(t, text_mode):
         voice = None
     if voice == "telefon" and _has(t, "telefon icin", "telefona", "telefonda"):
         voice = None
+    rampa = None
+    if _has(t, "rampa", "velocity", "gittikce hizlan", "gittikce yavasla", "hizlanarak", "yavaslayarak", "giderek hizlan",
+            "giderek yavasla", "hizli agir hizli", "agir hizli agir", "yavas hizli yavas", "hizlanip yavasla",
+            "yavaslayip hizlan", "yavastan hizliya", "hizlidan yavasa", "sonda agir cekim", "sonu agir cekim"):
+        rampa = next((k for words, k in RAMPA_WORDS if _has(t, *words)), "vurus")
+    ck = None
+    if _has(t, "geri sayim", "countdown", "3 2 1", "geri say"):
+        ck = "geri_sayim"
+    elif _has(t, "abone") and _has(t, "animasyon", "buton", "dugme", "ekle", "koy", "olsun", "cikar", "goster"):
+        ck = "abone"
+    elif _has(t, *STICKER_CTX) and not _has(t, "sesi", "ses efekt", "sesli"):
+        ck = cikartma.find(t)
+        keys = []                                     # "kalp emojisi" ses efekti değil, çıkartma
+    sablon = sablonlar.find(t) if _has(t, "sablon", "tarzi", "tarzinda", "hazir edit", "gibi yap", "gibi olsun",
+                                       "tarz ") else None
+    mlib = muzik.find(t) if _has(t, "muzik", "muzig", "sarki", "fon ", "altlik", "parca") else None
+    tpos = None
+    if not text_mode and _has(t, "yaziyi", "yazilari", "yazi ", "yazinin", "basligi", "metni") and not _has(t, "kayarak", "gelsin", "kaysin"):
+        tpos = next((k for w, k in TEXT_POS if _has(t, w)), None)
     return {
+        "rampa": rampa,
+        "rampa_rm": _has(t, "rampayi kaldir", "rampa kaldir", "rampasini kaldir", "rampa olmasin", "rampalari kaldir"),
+        "muzik_lib": mlib,
+        "sablon": sablon,
+        "cikartma": ck,
+        "cikartma_rm": _has(t, "cikartmalari", "emojileri", "stickerlari", "cikartmayi", "emojiyi", "geri sayimi")
+                       and _has(t, "kaldir", "sil", "cikar", "istemiyorum", "temizle"),
+        "ilerleme": _has(t, "ilerleme cubug", "ilerleme bar", "progress", "ilerleme cizgi", "izlenme cubug"),
+        "kapak": _has(t, "kapak", "thumbnail", "kucuk resim"),
+        "yazi_konum": tpos,
         "sfx": keys if (keys and sfx_ctx) else [],
         "sfx_rm": _has(t, "ses efektlerini", "ses efektleri", "efekt seslerini", "gecis sesini", "gecis seslerini"),
         "gecis_sesi": _has(t, "gecis sesi", "gecis efekti sesi", "gecislere ses", "her gecise ses", "gecis sesleri"),
@@ -143,9 +182,9 @@ def intents(t, text_mode):
                      "ses seviyesini esitle", "sesi standart", "ses dengele", "sesleri dengele"),
         "duck": _has(t, "ducking", "konusunca muzig", "konusurken muzig", "konusmada muzig", "muzik konusmayi",
                      "konusma olunca muzig", "otomatik kis", "konusmayi bastirmasin", "konusmanin altinda"),
-        "layer": _has(t, *LAYER_CTX) or (not text_mode and _has(t, "sag ust", "sol ust", "sag alt", "sol alt")
+        "layer": (_has(t, *LAYER_CTX) and not ck) or (not text_mode and _has(t, "sag ust", "sol ust", "sag alt", "sol alt")
                                          and _has(t, "koy", "ekle", "yerlestir", "olsun")
-                                         and not _has(t, "yazi", "metin", "altyazi", "logo", "filigran")),
+                                         and not _has(t, "yazi", "metin", "altyazi", "logo", "filigran", *STICKER_CTX)),
         "logo": _has(t, "logo", "filigran", "watermark"),
         "sil": _has(t, *SMART_SIL) and _has(t, "sil", "kes", "cikar", "at", "temizle", "kaldir", "kisalt", "yok et"),
         "ozet": _has(t, *SMART_OZET) or (bool(re.search(NUM + r"\s*(?:sn|saniye)", t)) and _has(t, "shorts", "reels", "tiktok")
@@ -206,15 +245,21 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
             s.update(new)
             done.append(f"en iyi anlardan {got:g} sn'lik özet çıkarıldı ({len(new['klipler'])} parça)")
     if it["beat"] and clips:
-        mf = None
+        mf, mval = None, None
         for f in music_files:
             if _norm(Path(f).stem) and _norm(Path(f).stem) in t:
                 mf = f
+        if not mf and it["muzik_lib"]:
+            mval = muzik.PREFIX + it["muzik_lib"]
+            mf = muzik.resolve(mval)
         if not mf and s["muzik"]["dosya"]:
-            p = Path(s["muzik"]["dosya"])
-            mf = p if p.is_absolute() else editor.DATA / p
+            mval = s["muzik"]["dosya"]
+            mf = muzik.resolve(mval)
         if not mf and music_files:
             mf = music_files[0]
+        if not mf:
+            mval = muzik.PREFIX + "trap"
+            mf = muzik.resolve(mval)
         if not mf:
             done.append("ritme göre kesmek için önce Müzik klasörüne bir şarkı ekle")
         else:
@@ -223,8 +268,8 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
             new, bpm, cnt = smart.beat_cut(s, Path(mf), dur_of, _num(m[1]) if m else None, every)
             if new:
                 s.update(new)
-                s["muzik"]["dosya"] = str(mf)
-                done.append(f"müziğin ritmine göre {cnt} kesimlik montaj yapıldı ({bpm} BPM, {Path(mf).name})")
+                s["muzik"]["dosya"] = mval or str(mf)
+                done.append(f"müziğin ritmine göre {cnt} kesimlik montaj yapıldı ({bpm} BPM, {muzik.name(s['muzik']['dosya'])})")
             else:
                 done.append("müzikte belirgin bir ritim bulamadım")
         clips = s["klipler"]
@@ -416,6 +461,94 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
         if anim or sty:
             parts = ([editor.ANIM_AD[anim]] if anim else []) + ([f"{sty} stili"] if sty else [])
             done.append(f"{len(targets)} yazı: {', '.join(parts)}")
+
+    # ------------------------------------------------ 3.4: hız rampası
+    if it["rampa_rm"]:
+        for i in (refs or range(len(clips))):
+            clips[i]["rampa"] = "yok"
+        done.append("hız rampası kaldırıldı")
+    elif it["rampa"] and clips:
+        tg = refs or range(len(clips))
+        for i in tg:
+            clips[i]["rampa"] = it["rampa"]
+        who = ", ".join(f"{i + 1}." for i in refs) + " klip" if refs else "tüm klipler"
+        done.append(f"hız rampası: {editor.RAMPA_AD[it['rampa']]} ({who})")
+
+    # ------------------------------------------------ müzik kütüphanesi
+    if it["muzik_lib"] and not it["beat"] and not it["sablon"] and not neg:
+        s["muzik"]["dosya"] = muzik.PREFIX + it["muzik_lib"]
+        if s["muzik"]["seviye"] == editor.DEFAULT["muzik"]["seviye"] and s["klipler"]:
+            s["muzik"]["seviye"] = 0.4
+        done.append(f"müzik: {muzik.name(s['muzik']['dosya'])} (hazır kütüphaneden)")
+
+    # ------------------------------------------------ şablon
+    if it["sablon"] and clips:
+        has_music = bool(s["muzik"]["dosya"]) and not s["muzik"]["dosya"].startswith(muzik.PREFIX)
+        new = sablonlar.apply(s, it["sablon"], [dur_of(c["yol"]) for c in clips], has_music)
+        s.clear()
+        s.update(new)
+        clips = s["klipler"]
+        done.append(f"{sablonlar.SABLONLAR[it['sablon']][0]} şablonu uygulandı ({sablonlar.SABLONLAR[it['sablon']][1]})")
+
+    # ------------------------------------------------ çıkartmalar
+    if it["cikartma_rm"]:
+        s["cikartmalar"] = [c for c in s["cikartmalar"] if it["cikartma"] and c["ad"] != it["cikartma"]] if it["cikartma"] else []
+        done.append("çıkartmalar kaldırıldı")
+    elif it["cikartma"]:
+        lay2, total2 = editor.layout(s, [dur_of(c["yol"]) for c in clips]) if clips else ([], 0.0)
+        ad = it["cikartma"]
+        dur = 3.0 if ad in ("geri_sayim", "abone") else 2.5
+        nsec = re.search(NUM + r"\s*(?:sn|saniye)\w*\s*(?:geri|sayim|boyunca)", t)
+        if ad == "geri_sayim" and nsec:
+            dur = max(1.0, min(10.0, _num(nsec[1])))
+        if rng:
+            b, e = rng
+        elif at is not None and not (ad == "geri_sayim" and nsec):
+            b, e = at, at + dur
+        elif _has(t, "basa", "basta", "baslangic"):
+            b, e = 0.0, dur
+        elif _has(t, "sona", "sonda", "bitis") or ad == "abone" and not _has(t, "simdi", "burada", "buraya"):
+            b, e = max(0.0, total2 - dur - (0.3 if ad == "abone" else 0)), total2
+        else:
+            b, e = now, now + dur
+        konum = next((k for w, k in TEXT_POS if _has(t, w)), "alt" if ad == "abone" else "orta")
+        quoted = re.search(r"[\"“”'‘’«](.+?)[\"“”'‘’»]", raw)
+        boyut = 32 if _has(t, "buyuk") else 15 if _has(t, "kucuk") else (40 if ad == "abone" else 22)
+        anim = "zipla" if _has(t, "zipla", "ziplayan") else "salla" if _has(t, "sallan", "salla") else \
+            "yok" if _has(t, "animasyonsuz", "sabit") else "pop"
+        s["cikartmalar"].append({"ad": ad, "bas": round(b, 2), "son": round(e, 2), "konum": konum, "x": -1, "y": -1,
+                                 "boyut": boyut, "animasyon": anim, "metin": quoted.group(1) if quoted else ""})
+        name = "⏱ Geri sayım" if ad == "geri_sayim" else cikartma.CIKARTMALAR[ad][0]
+        done.append(f"{name} ({b:g}–{e:g} sn, {editor.YAZI_KONUM_AD[konum]})")
+
+    # ------------------------------------------------ ilerleme çubuğu
+    if it["ilerleme"]:
+        il = s["ilerleme"]
+        il["aktif"] = not neg or _has(t, "ekle")
+        if _has(t, "uste", "ustte", "yukari"):
+            il["konum"] = "ust"
+        elif _has(t, "alta", "altta", "asagi"):
+            il["konum"] = "alt"
+        from .edit_commands import COLOR_WORDS
+        for w, c in COLOR_WORDS.items():
+            if _has(t, w):
+                il["renk"] = c
+        if _has(t, "kalin"):
+            il["kalinlik"] = 18
+        elif _has(t, "ince"):
+            il["kalinlik"] = 6
+        done.append("ilerleme çubuğu " + ("açık" if il["aktif"] else "kapalı"))
+
+    # ------------------------------------------------ var olan yazının konumu
+    if it["yazi_konum"] and s["yazilar"]:
+        targets = s["yazilar"] if _has(t, "yazilari", "tum yazi", "butun yazi") else [s["yazilar"][-1]]
+        for y in targets:
+            y["konum"], y["x"], y["y"] = it["yazi_konum"], -1, -1
+        done.append(f"{len(targets)} yazı {editor.YAZI_KONUM_AD[it['yazi_konum']]} konuma taşındı")
+
+    # ------------------------------------------------ kapak
+    if it["kapak"] and clips and not neg:
+        action = "kapak"
 
     # ------------------------------------------------ kalite / çoklu dışa aktarma
     if it["quality"]:

@@ -308,6 +308,7 @@ function play(yol, name, info, start, end, rate) {
   if (!p.src.endsWith(src)) { p.src = src; p.onloadedmetadata = () => { go(); p.onloadedmetadata = null; }; } else go();
   S.playingOutput = yol.includes("4_Ciktilar");
   $("#stageEmpty").classList.add("hidden");
+  $("#stageImg").classList.add("hidden");
   $("#viewerName").textContent = name;
   $("#viewerInfo").textContent = info || "";
   if (S.playingOutput && start == null && !yol.includes("_duzenlendi_")) fetch("/api/media?yol=" + encodeURIComponent(yol.replace(/\.mp4$/, ".plan.json")))
@@ -716,7 +717,8 @@ function renderEdit() {
   $("#btnShowPrev").disabled = !S.lastPrev;
   if (!has) {
     $("#edSummary").innerHTML = `<div class="hint">Henüz video seçilmedi.</div>`;
-    $("#edInspector").innerHTML = ""; $("#edHistory").innerHTML = ""; $("#etBar").innerHTML = "";
+    $("#edInspector").innerHTML = ""; $("#edHistory").innerHTML = ""; $("#etBar").innerHTML = ""; $("#edCount").textContent = "";
+    $("#etLayers").classList.add("hidden");
     $("#etClips").innerHTML = `<div class="eadd">Soldan bir videoya tıkla</div>`; $("#etLabel").textContent = "";
     $("#btnUndo").disabled = $("#btnRedo").disabled = true;
     return;
@@ -726,6 +728,7 @@ function renderEdit() {
   $("#edMeta").textContent = n ? `${n} klip · sonuç ${fmtT(E.cikis_suresi)}` + (n === 1 ? ` · orijinal ${E.klipler[0].boyut}, ${fmtT(E.klipler[0].sure)}` : "")
     : "Projede klip yok. Soldaki videolardan ＋ ile ekle.";
   $("#editInfo").textContent = n ? `${n} klip · sonuç ${fmtT(E.cikis_suresi)}` : "Projede klip yok";
+  $("#edCount").textContent = E.ozet.length || "";
   $("#edSummary").innerHTML = E.ozet.length ? E.ozet.map(o => `<div class="ed-item"><span>${esc(o.metin)}</span><button data-rm="${esc(o.anahtar)}" title="Bunu geri al">✕</button></div>`).join("")
     : `<div class="hint">Henüz değişiklik yok. Aşağıdan ayarla ya da asistana yaz.</div>`;
   const g = E.gecmis;
@@ -734,6 +737,7 @@ function renderEdit() {
   $("#edHistory").innerHTML = g.son.length ? g.son.map(h => `<div class="hitem"><span>${esc(h.etiket)}</span><span class="hint">${new Date(h.zaman * 1000).toLocaleTimeString("tr-TR", {hour: "2-digit", minute: "2-digit"})}</span></div>`).join("") : `<div class="hint">Henüz değişiklik yok.</div>`;
   renderEdInspector();
   drawClipStrip();
+  drawLayers();
   drawEditTrack();
 }
 
@@ -750,7 +754,7 @@ function drawClipStrip() {
       <span class="nm">${esc(c.ad)}</span><span class="du">${c.yok ? "dosya bulunamadı" : fmtT(c.uzunluk)}</span></div>`;
   }).join("") + `<div class="eadd" title="Soldaki videoyu buraya sürükle ya da kartındaki ＋'ya bas">＋ Video sürükle</div>`;
   const c = curClip();
-  $("#etLabel").textContent = c ? `${E.klipler.length > 1 ? S.edClip + 1 + ". klip · " : ""}${c.ad} · kaynak ${fmtT(c.sure)} → ${fmtT(c.uzunluk)}  (şeride tıkla → o ana git · kırmızı = çıkarılan)` : "";
+  $("#etLabel").textContent = c ? `${E.klipler.length > 1 ? S.edClip + 1 + ". klip · " : ""}${c.ad} · kaynak ${fmtT(c.sure)} → ${fmtT(c.uzunluk)}` : "";
 }
 $("#etClips").addEventListener("click", e => {
   const x = e.target.closest("[data-x]");
@@ -804,106 +808,154 @@ function edRemoveClip(i) {
   edQueueSave(`Klip çıkarıldı: ${c.ad}`);
 }
 
-const ED_TABS = [["duzenle", "✂ Düzenle"], ["ses", "🔊 Ses"], ["efekt", "✨ Efekt & Yazı"], ["aktar", "💾 Dışa aktar"]];
-S.edTab = localStorage.getItem("edTab") || "duzenle";
+const ED_TABS = [["hizli", "🪄", "Hızlı"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Ses"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
+S.edTab = ({duzenle: "kurgu"})[localStorage.getItem("edTab")] || localStorage.getItem("edTab") || "hizli";
+if (!ED_TABS.some(t => t[0] === S.edTab)) S.edTab = "hizli";
 S.cat = null;
-async function loadCat() { try { S.cat = await api("/api/sfx"); if (S.edit && S.mode === "duzenle") renderEdInspector(); } catch (e) { S.cat = null; } }
+S.pg = {yazi: "orta", stk: "sag_ust"};
+S.gClosed = new Set(JSON.parse(localStorage.getItem("gKapali") || '["solma","goruntu","sesdeg","logo","katman","kisayol","gecmis"]'));
+async function loadCat() { try { S.cat = await api("/api/sfx"); if (S.edit && S.mode === "duzenle") { renderEdInspector(); drawLayers(); } } catch (e) { S.cat = null; } }
 const MOMENTARY = {sallanma: 1, zoom_vurus: 1, flas: 1, glitch: 1};
 const VFX_ICON = {sallanma: "📳", zoom_vurus: "💥", flas: "⚡", glitch: "▦", rgb: "🌈", bulanik: "🌫", siyah_beyaz: "◑", negatif: "🔄", film: "🎞", parlama: "✨"};
 const SFX_ICON = {"Geçiş": "💨", "Vurgu": "🔔", "Darbe": "💥", "Komik": "😂", "Diğer": "🎚"};
 const KONUM_OPT = [["sag_ust", "Sağ üst"], ["sol_ust", "Sol üst"], ["sag_alt", "Sağ alt"], ["sol_alt", "Sol alt"], ["orta", "Orta"], ["tam", "Tam ekran"]];
+const RENK_OPT = [["beyaz", "Beyaz"], ["sari", "Sarı"], ["kirmizi", "Kırmızı"], ["#2E9BFF", "Mavi"], ["yesil", "Yeşil"], ["pembe", "Pembe"], ["turuncu", "Turuncu"]];
+const colorOpts = v => RENK_OPT.some(o => o[0] === v) || !v ? RENK_OPT : [...RENK_OPT, [v, v]];
+const POS9 = ["sol_ust", "ust", "sag_ust", "sol", "orta", "sag", "sol_alt", "alt", "sag_alt"];
+const SABLON_RENK = ["#ff3d7f", "#ffb020", "#22c55e", "#2e9bff", "#ff6bd5", "#8b6cff", "#ffd23f"];
 
-function grp(title, body, cls = "") { return `<div class="group ${cls}"><div class="gt">${title}</div>${body}</div>`; }
+function grp(title, body, id, cls = "") {
+  const open = !(id && S.gClosed.has(id));
+  return `<details class="group fold ${cls}" ${id ? `data-g="${id}"` : ""} ${open ? "open" : ""}><summary class="gt">${title}</summary><div class="gb">${body}</div></details>`;
+}
 function optList(pairs, sel) { return pairs.map(([v, l]) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(l)}</option>`).join(""); }
+function posGrid(id, sel) {
+  return `<div class="posgrid" data-pg="${id}" title="Ekrandaki konum">${POS9.map(p => `<button class="${p === sel ? "on" : ""}" data-pos="${p}" title="${esc((S.cat?.yazi_konumlari || {})[p] || p)}"><i></i></button>`).join("")}</div>`;
+}
+const stkName = ad => ad === "geri_sayim" ? "⏱ Geri sayım" : ((S.cat?.cikartmalar || []).find(c => c.anahtar === ad)?.ad || ad);
 
 function renderEdInspector() {
   const d = ed(), c = curClip(), n = S.edit.klipler.length, cat = S.cat || {};
-  const mus = [["", "Müzik yok"], ...S.edit.muzikler.map(m => [m.yol, m.ad])];
-  const tabs = `<div class="ed-tabs">${ED_TABS.map(([k, l]) => `<button data-etab="${k}" class="${k === S.edTab ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  const mus = [["", "Müzik yok"], ...S.edit.muzikler.filter(m => !m.kutuphane).map(m => [m.yol, "📁 " + m.ad]), ...(cat.muzik || []).map(m => [m.anahtar, "🎼 " + m.ad])];
+  const tabs = `<div class="ed-tabs">${ED_TABS.map(([k, ic, l], i) => `<button data-etab="${k}" class="${k === S.edTab ? "on" : ""}" title="${l} (${i + 1})"><span class="ic">${ic}</span>${l}</button>`).join("")}</div>`;
   let html = "";
   const T = S.edTab;
-  if (T === "duzenle") {
+  if (T === "hizli") {
+    html += grp("🪄 Tek tıkla şablon", `<div class="hint">Videona hazır bir tarz uygular: format, geçişler, müzik, efektler, altyazı. Beğenmezsen ↶ Geri al.</div>
+      <div class="tpl-grid">${(cat.sablonlar || []).map((s, i) => `<button class="tpl" data-sablon="${s.anahtar}" style="--c:${SABLON_RENK[i % SABLON_RENK.length]}"><b>${esc(s.ad)}</b><span>${esc(s.aciklama)}</span></button>`).join("")}</div>`, "sablon");
     html += grp("🧠 Akıllı kurgu", `<div class="smart-grid">
-        <button class="smart" data-cmd="boşlukları sil"><b>🔇 Boşlukları sil</b><span>Konuşmadaki sessiz yerleri otomatik keser</span></button>
-        <button class="smart" data-ozet="1"><b>⭐ Özet çıkar</b><span>En hareketli / sesli anlardan kısa video</span></button>
-        <button class="smart" data-cmd="müziğin ritmine göre kes"><b>🥁 Ritme göre kes</b><span>Kesimleri müziğin vuruşlarına oturtur</span></button>
-        <button class="smart" data-cmd="her geçişe whoosh sesi koy"><b>💨 Geçiş sesleri</b><span>Her klip geçişine whoosh ekler</span></button>
+        <button class="smart" data-cmd="boşlukları sil"><b>🔇 Boşlukları sil</b><span>Konuşmadaki sessiz yerleri keser</span></button>
+        <button class="smart" data-ozet="1"><b>⭐ Özet çıkar</b><span>En hareketli / sesli anlar</span></button>
+        <button class="smart" data-cmd="müziğin ritmine göre kes"><b>🥁 Ritme göre kes</b><span>Kesimler vuruşlara oturur</span></button>
+        <button class="smart" data-cmd="her geçişe whoosh sesi koy"><b>💨 Geçiş sesleri</b><span>Her geçişe whoosh</span></button>
       </div>
-      <div class="row gap6 smart-row"><span class="hint">Özet süresi</span><input type="number" id="ozetSn" min="5" max="180" step="5" value="30"><span class="hint">sn</span></div>`);
+      <div class="row gap6 smart-row"><span class="hint">Özet süresi</span><input type="number" id="ozetSn" min="5" max="180" step="5" value="30"><span class="hint">sn</span></div>`, "akilli");
+    const kp = S.lastKapak && S.lastKapak.kaynak === S.edit.kaynak ? S.lastKapak : null;
+    html += grp("🖼 Kapak resmi (thumbnail)", `<div class="ed-add">
+      <input class="full" id="kpBaslik" placeholder="Başlık (örn. İNANILMAZ GOL!)" value="${esc(S.kpBaslik || "")}">
+      <select id="kpRenk">${optList(RENK_OPT, S.kpRenk || "sari")}</select>
+      <select id="kpKonum">${optList([["alt", "Başlık altta"], ["ust", "Başlık üstte"], ["orta", "Başlık ortada"]], S.kpKonum || "alt")}</select>
+      <select class="full" id="kpStk">${optList([["", "Çıkartma yok"], ...(cat.cikartmalar || []).filter(s => !s.metinli && s.anahtar !== "abone").map(s => [s.anahtar, s.ad])], S.kpStk || "")}</select>
+      <button class="accent full" id="btnKapak">🖼 Kapak oluştur</button></div>
+      <div class="hint">Videodaki en net, en canlı kareyi seçer, başlığı büyük ve okunaklı yazar. Çıktılar klasörüne JPG kaydedilir.</div>
+      ${kp ? `<div class="kapak-prev" data-kapak-show="1"><img src="/api/resim?yol=${encodeURIComponent(kp.cikti)}&t=${kp.ts}"><span class="hint">${esc(kp.ad)}</span></div>` : ""}`, "kapak");
+  }
+  if (T === "kurgu") {
     if (c) {
       const i = S.edClip, D = Math.max(1, c.sure), p = `klipler.${i}`;
-      const items = [
-        ["range", `${p}.kes.bas`, "Başlangıç (sn)", 0, D, 0.1],
-        ["range", `${p}.kes.son`, "Bitiş (sn, 0=son)", 0, D, 0.1],
-        ["range", `${p}.hiz`, "Hız", 0.25, 4, 0.05],
-        ["toggle", `${p}.ters`, "Tersten oynat"],
-        ["toggle", `${p}.sessiz`, "Bu klibin sesini kapat"],
-      ];
+      const sc = d.klipler[i] || {};
       const hareket = [["yok", "Yok"], ...Object.entries(cat.hareketler || {})];
-      html += `<div class="group"><div class="gt">${n > 1 ? `🎬 ${i + 1}. klip` : "✂ Kes ve hız"}<span class="hint">${esc(c.ad)}</span></div>
-        ${items.map(it => ctlHtml(it, getP(d, it[1]))).join("")}
-        <div class="sub">🎥 Kamera hareketi</div>${ctlHtml(["chips", `${p}.hareket`, null, hareket], getP(d, `${p}.hareket`))}
-        ${i > 0 ? `<div class="sub">✦ Geçiş (${i}. klipten bu klibe)</div>${ctlHtml(["chips", `${p}.gecis`, null, ED_OPT.gecis], getP(d, `${p}.gecis`))}${ctlHtml(["range", `${p}.gecis_suresi`, "Geçiş süresi", 0.1, 2, 0.05], getP(d, `${p}.gecis_suresi`))}` : ""}
-        ${n > 1 ? `<div class="ed-row"><button class="ghost sm" data-mv="-1" ${i === 0 ? "disabled" : ""}>◀ Sola</button><button class="ghost sm" data-mv="1" ${i === n - 1 ? "disabled" : ""}>Sağa ▶</button>` : `<div class="ed-row">`}
-        <button class="ghost sm" data-dup="1">⧉ Kopyala</button><button class="ghost sm danger" data-del-clip="1">🗑 Projeden çıkar</button></div>
-        ${n > 1 ? `<div class="ed-row"><button class="ghost sm" data-allgecis="1">Bu geçişi hepsine uygula</button><button class="ghost sm" data-allhareket="1">Bu hareketi hepsine uygula</button></div>` : ""}</div>`;
+      const rampa = [["yok", "Sabit"], ...Object.entries(cat.rampalar || {})];
+      html += grp(`<span>${n > 1 ? `🎬 ${i + 1}. klip` : "✂ Kes ve hız"}</span><span class="hint gt-r">${esc(c.ad)}</span>`, `
+        ${[["range", `${p}.kes.bas`, "Başlangıç (sn)", 0, D, 0.1], ["range", `${p}.kes.son`, "Bitiş (0 = son)", 0, D, 0.1],
+           ["range", `${p}.hiz`, "Hız", 0.25, 4, 0.05]].map(it => ctlHtml(it, getP(d, it[1]))).join("")}
+        <div class="sub">📈 Hız rampası ${sc.rampa && sc.rampa !== "yok" ? `<span class="badge">açık</span>` : ""}</div>${ctlHtml(["chips", `${p}.rampa`, null, rampa], sc.rampa || "yok")}
+        <div class="row gap12 wrap toggles2">${ctlHtml(["toggle", `${p}.ters`, "⏪ Tersten"], sc.ters)}${ctlHtml(["toggle", `${p}.sessiz`, "🔇 Sessiz"], sc.sessiz)}</div>
+        <div class="sub">🎥 Kamera hareketi</div>${ctlHtml(["chips", `${p}.hareket`, null, hareket], sc.hareket)}
+        ${i > 0 ? `<div class="sub">✦ Geçiş (${i}. → ${i + 1}. klip)</div>${ctlHtml(["chips", `${p}.gecis`, null, ED_OPT.gecis], sc.gecis)}${ctlHtml(["range", `${p}.gecis_suresi`, "Geçiş süresi", 0.1, 2, 0.05], sc.gecis_suresi)}` : ""}
+        <div class="ed-row">${n > 1 ? `<button class="ghost sm" data-mv="-1" ${i === 0 ? "disabled" : ""}>◀</button><button class="ghost sm" data-mv="1" ${i === n - 1 ? "disabled" : ""}>▶</button>` : ""}
+        <button class="ghost sm" data-dup="1">⧉ Kopyala</button><button class="ghost sm danger" data-del-clip="1">🗑 Çıkar</button></div>
+        ${n > 1 ? `<div class="ed-row"><button class="ghost sm" data-allgecis="1">Geçişi hepsine uygula</button><button class="ghost sm" data-allhareket="1">Hareketi hepsine uygula</button></div>` : ""}`, "klip");
     }
-    const G = [
-      {t: "⟳ Görüntü (tüm video)", extra: `<div class="ed-row"><button class="ghost sm" data-rot="-90">⟲ Sola döndür</button><button class="ghost sm" data-rot="90">⟳ Sağa döndür</button><span class="hint">${d.dondur}°</span></div>`, items: [
-        ["toggle", "aynala", "Aynala (yatay çevir)"], ["toggle", "dikey_cevir", "Baş aşağı"],
-        ["range", "yakinlastir", "Yakınlaştır", 1, 3, 0.05], ["toggle", "sabitle", "Titremeyi azalt (sabitle)"]]},
-      {t: "▭ Format", items: [["chips", "format.oran", null, ED_OPT.oran], ["chips", "format.dolgu", null, ED_OPT.dolgu]]},
-      {t: "🎨 Renk", items: [
-        ["chips", "renk.filtre", null, ED_OPT.filtre],
-        ["range", "renk.parlaklik", "Parlaklık", -0.5, 0.5, 0.01], ["range", "renk.kontrast", "Kontrast", 0.3, 2.5, 0.01],
-        ["range", "renk.doygunluk", "Doygunluk", 0, 3, 0.01], ["range", "renk.sicaklik", "Sıcaklık (K)", 2000, 12000, 100],
-        ["range", "renk.keskinlik", "Keskinlik", 0, 2, 0.05], ["toggle", "renk.vinyet", "Vinyet"]]},
-      {t: "◐ Solma", items: [["range", "solma.giris", "Başta (sn)", 0, 5, 0.1], ["range", "solma.cikis", "Sonda (sn)", 0, 5, 0.1]]},
-    ];
-    for (const g of G) html += grp(g.t, (g.extra || "") + g.items.map(it => ctlHtml(it, getP(d, it[1]))).join(""));
+    html += grp("▭ Format", ctlHtml(["chips", "format.oran", null, ED_OPT.oran], d.format.oran) + `<div class="sub">Kenarlar</div>` + ctlHtml(["chips", "format.dolgu", null, ED_OPT.dolgu], d.format.dolgu), "format");
+    html += grp("🎨 Renk", [["chips", "renk.filtre", null, ED_OPT.filtre],
+      ["range", "renk.parlaklik", "Parlaklık", -0.5, 0.5, 0.01], ["range", "renk.kontrast", "Kontrast", 0.3, 2.5, 0.01],
+      ["range", "renk.doygunluk", "Doygunluk", 0, 3, 0.01], ["range", "renk.sicaklik", "Sıcaklık (K)", 2000, 12000, 100],
+      ["range", "renk.keskinlik", "Keskinlik", 0, 2, 0.05], ["toggle", "renk.vinyet", "Vinyet"]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "renk");
+    html += grp("⟳ Görüntü", `<div class="ed-row"><button class="ghost sm" data-rot="-90">⟲ Sola</button><button class="ghost sm" data-rot="90">⟳ Sağa</button><span class="hint">${d.dondur}°</span></div>` +
+      [["toggle", "aynala", "Aynala (yatay çevir)"], ["toggle", "dikey_cevir", "Baş aşağı"],
+       ["range", "yakinlastir", "Yakınlaştır", 1, 3, 0.05], ["toggle", "sabitle", "Titremeyi azalt (sabitle)"]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "goruntu");
+    html += grp("◐ Başta / sonda solma", [["range", "solma.giris", "Başta (sn)", 0, 5, 0.1], ["range", "solma.cikis", "Sonda (sn)", 0, 5, 0.1]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "solma");
   }
   if (T === "ses") {
-    const voice = [["yok", "Yok"], ...Object.entries(cat.ses_efektleri || {})];
+    const curM = d.muzik.dosya || "";
+    html += grp("🎼 Müzik kütüphanesi", `<div class="hint">Telifsiz, uygulamanın kendi ürettiği parçalar. ▶ dinle · Kullan → videoya ekle.</div>
+      <div class="mz-list">${(cat.muzik || []).map(m => `<div class="mz ${m.anahtar === curM ? "on" : ""}">
+        <button class="pl" data-mz-play="${m.anahtar}" title="Dinle">${S.mzPlaying === m.anahtar ? "■" : "▶"}</button>
+        <div class="grow"><b>${esc(m.ad)}</b><span>${esc(m.aciklama)}</span></div>
+        ${m.anahtar === curM ? `<button class="ghost sm" data-mz-use="">✓ Kaldır</button>` : `<button class="ghost sm" data-mz-use="${m.anahtar}">Kullan</button>`}</div>`).join("")}</div>`, "kutuphane");
     html += grp("🔊 Ses ve müzik", [
-      ["range", "ses.seviye", "Ses seviyesi", 0, 4, 0.05], ["toggle", "ses.sessiz", "Tüm orijinal sesleri kapat"],
-      ["toggle", "ses.gurultu_azalt", "Gürültü azalt"], ["toggle", "ses.normalle", "Ses seviyesini dengele (sosyal medya)"],
       ["select", "muzik.dosya", "Müzik", mus], ["range", "muzik.seviye", "Müzik sesi", 0, 2, 0.05],
-      ["toggle", "ses.ducking", "Konuşma olunca müziği otomatik kıs"]].map(it => ctlHtml(it, getP(d, it[1]))).join(""));
-    html += grp("🎙 Ses değiştirici", ctlHtml(["chips", "ses.efekt", null, voice], d.ses.efekt) + `<div class="hint">Konuşmanın sesini değiştirir (müzik ve efektler etkilenmez).</div>`);
+      ["toggle", "ses.ducking", "Konuşma olunca müziği kıs"],
+      ["range", "ses.seviye", "Video sesi", 0, 4, 0.05], ["toggle", "ses.sessiz", "Orijinal sesleri kapat"],
+      ["toggle", "ses.gurultu_azalt", "Gürültü azalt"], ["toggle", "ses.normalle", "Ses seviyesini dengele"]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "ses");
     const byCat = {};
     for (const e of cat.yerlesik || []) (byCat[e.kategori] = byCat[e.kategori] || []).push(e);
     const user = ((S.state.klasorler.sfx || {}).dosyalar || []).map(f => ({yol: f.yol, ad: f.ad}));
     const gsel = [["", "Yok"], ...(cat.yerlesik || []).map(e => [e.anahtar, e.ad]), ...user.map(u => [u.yol, "📁 " + u.ad])];
     html += grp("🔔 Ses efektleri", `<div class="hint">▶ dinle · isme bas → oynatıcıdaki ana (${fmtT(simdiOut())}) ekle</div>
       ${Object.entries(byCat).map(([k, list]) => `<div class="sub">${SFX_ICON[k] || "🎚"} ${k}</div><div class="sfx-list">${list.map(e => `<span class="sfx" title="${esc(e.aciklama)}"><button class="pl" data-sfx-play="${e.anahtar}">▶</button><button class="nm" data-sfx-add="${e.anahtar}" data-sfx-name="${esc(e.ad)}">${esc(e.ad)}</button></span>`).join("")}</div>`).join("")}
-      ${user.length ? `<div class="sub">📁 Senin efektlerin</div><div class="sfx-list">${user.map(u => `<span class="sfx"><button class="pl" data-sfx-play="${esc(u.yol)}">▶</button><button class="nm" data-sfx-add="${esc(u.yol)}" data-sfx-name="${esc(u.ad)}">${esc(u.ad)}</button></span>`).join("")}</div>` : `<div class="hint">Kendi efektlerini soldaki "Ses efektleri" klasörüne koyabilirsin.</div>`}
-      <div class="sub">💨 Her geçişte otomatik</div>${ctlHtml(["select", "gecis_sesi", "Geçiş sesi", gsel], d.gecis_sesi)}`);
-    html += grp("💬 Altyazı", [
-      ["toggle", "altyazi.aktif", "Konuşmadan otomatik altyazı"], ["select", "altyazi.mod", "Görünüm", OPT.capmod],
-      ["select", "altyazi.konum", "Konum", OPT.konum], ["range", "altyazi.boyut", "Boyut", 30, 160, 1],
-      ["text", "altyazi.renk", "Renk"], ["text", "altyazi.vurgu", "Vurgu rengi"],
-      ["toggle", "altyazi.buyuk_harf", "BÜYÜK HARF"], ["select", "altyazi.dil", "Dil", OPT.dil]].map(it => ctlHtml(it, getP(d, it[1]))).join(""));
+      ${user.length ? `<div class="sub">📁 Senin efektlerin</div><div class="sfx-list">${user.map(u => `<span class="sfx"><button class="pl" data-sfx-play="${esc(u.yol)}">▶</button><button class="nm" data-sfx-add="${esc(u.yol)}" data-sfx-name="${esc(u.ad)}">${esc(u.ad)}</button></span>`).join("")}</div>` : ""}
+      <div class="sub">💨 Her geçişte otomatik</div>${ctlHtml(["select", "gecis_sesi", "Geçiş sesi", gsel], d.gecis_sesi)}`, "sfx");
+    const voice = [["yok", "Yok"], ...Object.entries(cat.ses_efektleri || {})];
+    html += grp("🎙 Ses değiştirici", ctlHtml(["chips", "ses.efekt", null, voice], d.ses.efekt) + `<div class="hint">Sadece konuşmanın sesini değiştirir.</div>`, "sesdeg");
+  }
+  if (T === "yazi") {
+    const anims = Object.entries(cat.animasyonlar || {yok: "Sade"});
+    html += grp("🅣 Yazı ekle", `<div class="ed-add">
+      <input class="full" id="tTxt" placeholder="Yazı metni">
+      <div class="full row gap12 pos-row">${posGrid("yazi", S.pg.yazi)}<div class="grow col gap6">
+        <select id="tRenk">${optList(RENK_OPT, "beyaz")}</select>
+        <select id="tStil">${optList([["kontur", "Konturlu"], ["kutu", "Kutulu"], ["golge", "Gölgeli"], ["neon", "Neon"]], "kontur")}</select>
+        <select id="tBoy">${optList([["55", "Küçük"], ["80", "Normal"], ["120", "Büyük"], ["170", "Dev"]], "80")}</select></div></div>
+      <select id="tAnim">${optList(anims, "pop")}</select>
+      <input id="tSure" type="number" step="0.5" min="0.5" value="3" title="Ekranda kalma süresi (sn)" placeholder="Süre sn">
+      <label class="chk full"><input type="checkbox" id="tSes"> Çıkarken "pop" sesi</label>
+      <button class="accent full" id="btnAddText">＋ Oynatıcıdaki ana (${fmtT(simdiOut())}) ekle</button></div>`, "yaziekle");
+    if (d.yazilar.length) html += grp(`🅣 Yazılar <span class="cnt">${d.yazilar.length}</span>`, d.yazilar.map((y, i) => `<div class="txt-row"><span class="grow">"${esc(y.metin.slice(0, 20))}" <span class="hint">${fmtT(y.bas)}${y.son ? "–" + fmtT(y.son) : "→"}</span></span>
+      <select data-k="yazilar.${i}.konum" title="Konum">${optList(Object.entries(cat.yazi_konumlari || {orta: "orta"}), y.konum)}</select>
+      <select data-k="yazilar.${i}.animasyon" title="Animasyon">${optList(anims, y.animasyon)}</select><button class="ghost sm x" data-ydel="${i}" title="Sil">✕</button></div>`).join(""), "yazilar");
+    html += grp("😀 Çıkartma & emoji", `<div class="stk-grid">${(cat.cikartmalar || []).filter(s => s.anahtar !== "abone").map(s => `<button class="stk" data-stk="${s.anahtar}" title="${esc(s.ad)}${s.metinli ? " (yazılı)" : ""}"><img loading="lazy" src="/api/cikartma?ad=${s.anahtar}&px=72" alt=""></button>`).join("")}</div>
+      <div class="row gap12 pos-row">${posGrid("stk", S.pg.stk)}<div class="grow col gap6">
+        <select id="stkAnim">${optList([["pop", "Pop (zıplayarak gelir)"], ["zipla", "Zıpla"], ["salla", "Salla"], ["yok", "Sabit"]], S.stkAnim || "pop")}</select>
+        <select id="stkBoy">${optList([["14", "Küçük"], ["22", "Normal"], ["32", "Büyük"]], S.stkBoy || "22")}</select>
+        <input id="stkMetin" placeholder="Balon yazısı (konuşma balonu)" maxlength="30"></div></div>
+      <div class="sub">Hazır animasyonlar</div>
+      <div class="smart-grid">
+        <button class="smart" data-ozel="abone"><b>🔔 Abone ol</b><span>Buton + tık + zil sesi</span></button>
+        <button class="smart" data-ozel="geri_sayim"><b>⏱ Geri sayım</b><span>3 · 2 · 1</span></button>
+      </div>
+      <div class="hint">Çıktı, oynatıcıdaki ana (${fmtT(simdiOut())}) eklenir. Zamanını alttaki şeritte sürükleyerek değiştir.</div>`, "cikartma");
+    const a = d.altyazi;
+    html += grp("💬 Altyazı", [["toggle", "altyazi.aktif", "Konuşmadan otomatik altyazı"]].map(it => ctlHtml(it, getP(d, it[1]))).join("") +
+      `<div class="sub">Stil</div>${ctlHtml(["chips", "altyazi.stil", null, Object.entries(cat.altyazi_stilleri || {klasik: "Klasik"})], a.stil)}` +
+      [["toggle", "altyazi.emoji", "Kelimeye uygun emoji ekle 😂🔥"], ["select", "altyazi.mod", "Görünüm", OPT.capmod],
+       ["select", "altyazi.konum", "Konum", OPT.konum], ["range", "altyazi.boyut", "Boyut", 30, 160, 1],
+       ["select", "altyazi.renk", "Renk", colorOpts(a.renk)], ["select", "altyazi.vurgu", "Vurgu rengi", colorOpts(a.vurgu)],
+       ["toggle", "altyazi.buyuk_harf", "BÜYÜK HARF"], ["select", "altyazi.dil", "Dil", OPT.dil]].map(it => ctlHtml(it, getP(d, it[1]))).join("") +
+      `<div class="sub">✏ Yanlış kelimeleri düzelt</div>
+      ${(a.duzeltmeler || []).map((x, i) => `<div class="fix-row"><s>${esc(x.eski)}</s> → <b>${esc(x.yeni)}</b><span class="spacer"></span><button class="ghost sm x" data-fixdel="${i}">✕</button></div>`).join("")}
+      <div class="row gap6 fix-add"><input id="fxEski" placeholder="yanlış"><input id="fxYeni" placeholder="doğrusu"><button class="ghost sm" id="btnFix">＋</button></div>`, "altyazi");
+    const il = d.ilerleme;
+    html += grp("▬ İlerleme çubuğu", ctlHtml(["toggle", "ilerleme.aktif", "Videonun ne kadarının kaldığını göster"], il.aktif) +
+      ctlHtml(["chips", "ilerleme.konum", null, [["ust", "Üstte"], ["alt", "Altta"]]], il.konum) +
+      [["select", "ilerleme.renk", "Renk", colorOpts(il.renk)], ["range", "ilerleme.kalinlik", "Kalınlık", 4, 30, 1]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "ilerleme");
   }
   if (T === "efekt") {
     const ef = cat.efektler || {};
     html += grp("✨ Görüntü efektleri", `<div class="vfx-grid">${Object.entries(ef).map(([k, l]) => `<button class="vfx" data-vfx="${k}"><span>${VFX_ICON[k] || "✨"}</span>${esc(l)}</button>`).join("")}</div>
       <div class="ctl"><label>Nereye</label><select id="vfxWhere"><option value="simdi">Oynatıcıdaki an</option><option value="gecis">Her klip geçişinde</option><option value="hepsi">Tüm video boyunca</option></select></div>
-      <div class="ctl"><label>Güç</label><input type="range" id="vfxGuc" min="0.3" max="2.5" step="0.1" value="1"><span class="val">1.0</span></div>
-      <div class="hint">Anlık efektler (sallanma, ani zoom, flaş, glitch) kısa sürer; diğerleri seçilen yerden itibaren uygulanır. Yapılanlar'dan ✕ ile silinir.</div>`);
-    const anims = Object.entries(cat.animasyonlar || {yok: "Sade"});
-    html += grp("🅣 Yazı ekle", `<div class="ed-add">
-      <input class="full" id="tTxt" placeholder="Yazı metni">
-      <input id="tBas" type="number" step="0.1" min="0" placeholder="Başlangıç sn (şu an)">
-      <input id="tSon" type="number" step="0.1" min="0" placeholder="Bitiş sn (boş=+3)">
-      <select id="tKon"><option value="ust">Üstte</option><option value="orta" selected>Ortada</option><option value="alt">Altta</option></select>
-      <select id="tRenk"><option value="beyaz">Beyaz</option><option value="sari">Sarı</option><option value="kirmizi">Kırmızı</option><option value="#2E9BFF">Mavi</option><option value="yesil">Yeşil</option><option value="pembe">Pembe</option><option value="turuncu">Turuncu</option></select>
-      <select id="tAnim">${optList(anims, "pop")}</select>
-      <select id="tStil"><option value="kontur">Konturlu</option><option value="kutu">Kutulu</option><option value="golge">Gölgeli</option><option value="neon">Neon</option></select>
-      <select id="tBoy" class="full"><option value="55">Küçük</option><option value="80" selected>Normal</option><option value="120">Büyük</option><option value="170">Dev</option></select>
-      <label class="chk full"><input type="checkbox" id="tSes"> Çıkarken "pop" sesi çal</label>
-      <button class="accent full" id="btnAddText">＋ Yazıyı ekle</button></div>`);
-    if (d.yazilar.length) html += grp("🅣 Yazılar", d.yazilar.map((y, i) => `<div class="txt-row"><span class="grow">"${esc(y.metin.slice(0, 22))}" <span class="hint">${fmtT(y.bas)}${y.son ? "–" + fmtT(y.son) : "→"}</span></span>
-      <select data-k="yazilar.${i}.animasyon">${optList(anims, y.animasyon)}</select><select data-k="yazilar.${i}.stil">${optList([["kontur", "Kontur"], ["kutu", "Kutu"], ["golge", "Gölge"], ["neon", "Neon"]], y.stil)}</select></div>`).join(""));
+      <div class="ctl"><label>Güç</label><input type="range" id="vfxGuc" min="0.3" max="2.5" step="0.1" value="1"><span class="val">1.0</span></div>`, "vfx");
     const gor = (S.state.klasorler.gorsel || {dosyalar: []}).dosyalar;
     const vids = S.state.klasorler.ham.dosyalar;
     const lyFiles = [...gor.map(f => [f.yol, (f.resim ? "🖼 " : "🎬 ") + f.ad]), ...vids.map(f => [f.yol, "🎞 " + f.ad])];
@@ -913,28 +965,163 @@ function renderEdInspector() {
       <select id="lyBoy"><option value="25">Küçük</option><option value="35" selected>Orta</option><option value="50">Büyük</option></select>
       <label class="chk full"><input type="checkbox" id="lyGreen"> Yeşil ekran (yeşil arka planı sil)</label>
       <label class="chk full"><input type="checkbox" id="lyNow" checked> Oynatıcıdaki andan başlasın</label>
-      <button class="accent full" id="btnAddLayer">＋ Katman ekle</button></div>` : `<div class="hint">Soldaki "Görseller & logo" klasörüne resim ya da (yeşil ekran) video koy.</div>`);
+      <button class="accent full" id="btnAddLayer">＋ Katman ekle</button></div>` : `<div class="hint">Soldaki "Görseller & logo" klasörüne resim ya da (yeşil ekran) video koy.</div>`, "katman");
     const imgs = gor.filter(f => f.resim).map(f => [f.yol, f.ad]);
     html += grp("🏷 Logo / filigran", imgs.length ? [
       ["select", "logo.dosya", "Logo", [["", "Yok"], ...imgs]], ["select", "logo.konum", "Konum", KONUM_OPT.slice(0, 5)],
       ["range", "logo.boyut", "Boyut (%)", 4, 60, 1], ["range", "logo.opaklik", "Opaklık", 0.1, 1, 0.05]].map(it => ctlHtml(it, getP(d, it[1]))).join("")
-      : `<div class="hint">Logo için "Görseller & logo" klasörüne şeffaf arka planlı bir PNG koy.</div>`);
+      : `<div class="hint">Logo için "Görseller & logo" klasörüne şeffaf arka planlı bir PNG koy.</div>`, "logo");
   }
   if (T === "aktar") {
-    html += grp("🎚 Kalite", ctlHtml(["chips", "cikis.kalite", null, [["taslak", "⚡ Taslak (hızlı, 720p)"], ["normal", "✔ Normal (1080p)"], ["yuksek", "💎 Yüksek (en iyi / 4K)"]]], d.cikis.kalite));
+    html += grp("🎚 Kalite", ctlHtml(["chips", "cikis.kalite", null, [["taslak", "⚡ Taslak 720p"], ["normal", "✔ Normal 1080p"], ["yuksek", "💎 Yüksek"]]], d.cikis.kalite), "kalite");
     const cur = d.format.oran;
     html += grp("📐 Birden fazla formatta kaydet", `<div class="fmt-grid">${[["9:16", "📱 9:16", "TikTok · Reels · Shorts"], ["16:9", "🖥 16:9", "YouTube"], ["1:1", "⬛ 1:1", "Instagram kare"], ["4:5", "▯ 4:5", "Instagram dikey"], ["orijinal", "🎞 Orijinal", "kaynak oranı"]].map(([v, l, h]) => `<label class="fmt"><input type="checkbox" data-fmt="${v}" ${v === cur || (cur === "orijinal" && v === "9:16") ? "checked" : ""}><b>${l}</b><span>${h}</span></label>`).join("")}</div>
-      <button class="primary full" id="btnMulti">💾 Seçili formatlarda kaydet</button><div class="hint">Her format ayrı dosya olarak Çıktılar klasörüne kaydedilir.</div>`);
+      <button class="primary full" id="btnMulti">💾 Seçili formatlarda kaydet</button>`, "coklu");
     html += grp("📁 Projeler", `<div class="row gap6"><input id="projName" class="grow inp" placeholder="Proje adı" value="${esc((S.edit.ad || "").replace(/\.\w+( \+.*)?$/, ""))}"><button class="accent sm" id="btnProjSave">Kaydet</button></div>
-      <div id="projList" class="proj-list"><div class="hint">Yükleniyor…</div></div>`);
-    html += grp("⌨ Klavye kısayolları", SHORTCUTS.map(([k, t]) => `<div class="kbd-row"><kbd>${k}</kbd><span>${t}</span></div>`).join(""));
+      <div id="projList" class="proj-list"><div class="hint">Yükleniyor…</div></div>`, "proje");
+    html += grp("⌨ Klavye kısayolları", SHORTCUTS.map(([k, t]) => `<div class="kbd-row"><kbd>${k}</kbd><span>${t}</span></div>`).join(""), "kisayol");
     setTimeout(loadProjects, 0);
   }
-  $("#edInspector").innerHTML = tabs + html;
+  const box = $("#edInspector"), sc = box.closest(".right"), top = sc ? sc.scrollTop : 0;
+  box.innerHTML = tabs + html;
+  if (sc) sc.scrollTop = top;
 }
+$("#edInspector").addEventListener("toggle", e => {
+  const g = e.target.dataset && e.target.dataset.g;
+  if (!g) return;
+  e.target.open ? S.gClosed.delete(g) : S.gClosed.add(g);
+  localStorage.setItem("gKapali", JSON.stringify([...S.gClosed]));
+}, true);
+
+// ---- katman satırları (yazı, çıkartma, efekt, ses efekti, katman) — çıktı zamanında
+const LY_ROWS = [["yazilar", "🅣", "Yazı"], ["cikartmalar", "😀", "Çıkartma"], ["efektler", "✨", "Efekt"], ["sesefektler", "🔔", "Ses"], ["katmanlar", "🖼", "Katman"]];
+S.lySel = null;
+function lyGeom(kind, it, T) {
+  if (kind === "sesefektler") return {a: it.zaman, b: Math.min(T, it.zaman + Math.max(0.35, it.sure || 0.6)), rs: false};
+  if (kind === "efektler" && MOMENTARY[it.ad] && !it.son) return {a: it.bas, b: Math.min(T, it.bas + 0.4), rs: false};
+  return {a: it.bas, b: it.son > it.bas ? Math.min(T, it.son) : T, rs: true, open: !(it.son > it.bas)};
+}
+function lyName(kind, it) {
+  const cat = S.cat || {};
+  if (kind === "yazilar") return `"${it.metin}"`;
+  if (kind === "cikartmalar") return stkName(it.ad) + (it.metin ? ` "${it.metin}"` : "");
+  if (kind === "efektler") return (VFX_ICON[it.ad] || "") + " " + ((cat.efektler || {})[it.ad] || it.ad);
+  if (kind === "sesefektler") return ((cat.yerlesik || []).find(e => e.anahtar === it.ad)?.ad) || it.ad.split("/").pop();
+  return (it.yesil_ekran ? "🟩 " : "") + it.yol.split("/").pop();
+}
+function drawLayers() {
+  const box = $("#etLayers");
+  if (!S.edit || !S.edit.klipler.length) { box.classList.add("hidden"); return; }
+  const d = ed(), T = Math.max(0.1, S.edit.cikis_suresi);
+  const rows = LY_ROWS.filter(([k]) => (d[k] || []).length);
+  if (!rows.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.classList.remove("hidden");
+  const pct = t => `${(100 * Math.max(0, Math.min(T, t)) / T).toFixed(3)}%`;
+  const step = T > 300 ? 60 : T > 120 ? 30 : T > 40 ? 10 : T > 15 ? 5 : T > 6 ? 2 : 1;
+  let ruler = "";
+  for (let t = step; t < T; t += step) ruler += `<span style="left:${pct(t)}">${t >= 60 ? Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0") : t + "s"}</span>`;
+  const gec = S.edit.klipler.slice(1).map(c => `<i class="ly-cut" style="left:${pct(c.bas)}"></i>`).join("");
+  box.innerHTML = `<div class="ly-row ly-ruler"><span class="ly-lab">${fmtT(T)}</span><div class="ly-lane" id="lyRuler">${ruler}${gec}</div></div>` +
+    rows.map(([k, ic, l]) => {
+      // çakışanları alt satırlara diz (en çok 4)
+      const ends = [], lane = [];
+      d[k].map((it, i) => [lyGeom(k, it, T), i]).sort((x, y) => x[0].a - y[0].a).forEach(([g, i]) => {
+        let r = ends.findIndex(e => e <= g.a + 0.01);
+        if (r < 0) r = ends.length < 4 ? ends.length : ends.indexOf(Math.min(...ends));
+        ends[r] = g.b; lane[i] = r;
+      });
+      return Array.from({length: ends.length}, (_, r) => `<div class="ly-row"><span class="ly-lab" title="${l}">${r ? "" : ic + " " + l}</span><div class="ly-lane" data-kind="${k}">${gec}${d[k].map((it, i) => {
+      if (lane[i] !== r) return "";
+      const g = lyGeom(k, it, T), sel = S.lySel && S.lySel.kind === k && S.lySel.i === i;
+      return `<div class="ly-it k-${k} ${sel ? "sel" : ""} ${g.open ? "open" : ""}" data-i="${i}" style="left:${pct(g.a)};width:calc(${pct(g.b - g.a)} + 0px)" title="${esc(lyName(k, it))} · ${fmtT(g.a)}${g.rs ? "–" + fmtT(g.b) : ""}\nSürükle → taşı · kenarı sürükle → uzat · tıkla → seç · Delete → sil">
+        ${g.rs ? `<b class="ly-l"></b>` : ""}<span>${esc(lyName(k, it))}</span>${g.rs ? `<b class="ly-r"></b>` : ""}${sel ? `<button class="ly-x" data-lydel="1" title="Sil">✕</button>` : ""}</div>`;
+    }).join("")}</div></div>`).join("");
+    }).join("") + `<div class="ly-head" id="lyHead"></div>`;
+  lyPlayhead();
+}
+const playingPrev = () => S.lastPrev && decodeURIComponent($("#player").src).endsWith("yol=" + S.lastPrev.cikti);
+function lyPlayhead() {
+  const h = $("#lyHead");
+  if (!h || !S.edit) return;
+  const on = playingPrev(), lane = $("#lyRuler");
+  h.style.display = on && lane ? "block" : "none";
+  if (on && lane) {
+    const T = Math.max(0.1, S.edit.cikis_suresi), r = lane.getBoundingClientRect(), b = $("#etLayers").getBoundingClientRect();
+    h.style.left = `${r.left - b.left + r.width * Math.min(1, $("#player").currentTime / T)}px`;
+  }
+}
+function lyDelete() {
+  if (!S.lySel) return false;
+  const {kind, i} = S.lySel, list = ed()[kind], it = list && list[i];
+  if (!it) return false;
+  const nm = lyName(kind, it);
+  list.splice(i, 1); S.lySel = null;
+  edQueueSave(`Silindi: ${nm.slice(0, 30)}`);
+  return true;
+}
+let lyDrag = null;
+$("#etLayers").addEventListener("pointerdown", e => {
+  if (e.button !== 0) return;
+  if (e.target.closest("[data-lydel]")) { e.preventDefault(); return lyDelete(); }
+  const el = e.target.closest(".ly-it");
+  if (!el) {
+    const lane = e.target.closest(".ly-lane");
+    if (lane && S.lastPrev) {                         // boş yere tıkla → önizlemede o ana git
+      const r = lane.getBoundingClientRect(), t = (e.clientX - r.left) / r.width * S.edit.cikis_suresi;
+      if (playingPrev()) $("#player").currentTime = t; else play(S.lastPrev.cikti, "Önizleme · " + S.edit.ad, `sonuç · ${fmtT(S.lastPrev.sure)}`, t);
+    }
+    if (S.lySel) { S.lySel = null; drawLayers(); }
+    return;
+  }
+  const kind = el.parentElement.dataset.kind, i = +el.dataset.i, it = ed()[kind][i], T = Math.max(0.1, S.edit.cikis_suresi);
+  const g = lyGeom(kind, it, T);
+  lyDrag = {el, kind, i, x0: e.clientX, w: el.parentElement.getBoundingClientRect().width, T, g, a: g.a, b: g.b, moved: false,
+    mode: e.target.classList.contains("ly-l") ? "l" : e.target.classList.contains("ly-r") ? "r" : "m"};
+  el.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+$("#etLayers").addEventListener("pointermove", e => {
+  const D = lyDrag;
+  if (!D) return;
+  const dx = e.clientX - D.x0;
+  if (!D.moved && Math.abs(dx) < 3) return;
+  D.moved = true;
+  const dt = dx / D.w * D.T, len = D.g.b - D.g.a, snap = x => Math.round(x * 20) / 20;
+  if (D.mode === "m") { D.a = snap(Math.max(0, Math.min(D.T - Math.min(len, 0.3), D.g.a + dt))); D.b = D.a + len; }
+  else if (D.mode === "l") D.a = snap(Math.max(0, Math.min(D.g.b - 0.2, D.g.a + dt)));
+  else D.b = snap(Math.max(D.g.a + 0.2, Math.min(D.T, D.g.b + dt)));
+  D.el.style.left = `${100 * D.a / D.T}%`;
+  D.el.style.width = `${100 * (Math.min(D.T, D.b) - D.a) / D.T}%`;
+  D.el.classList.add("drag");
+  $("#etLabel").textContent = `${lyName(D.kind, ed()[D.kind][D.i])} · ${fmtT(D.a)}${D.g.rs ? " – " + fmtT(Math.min(D.T, D.b)) : ""}`;
+});
+function lyEnd(e) {
+  const D = lyDrag;
+  if (!D) return;
+  lyDrag = null;
+  const it = ed()[D.kind][D.i];
+  if (!D.moved) {                                     // tıklama → seç, önizlemede o ana git
+    S.lySel = S.lySel && S.lySel.kind === D.kind && S.lySel.i === D.i ? null : {kind: D.kind, i: D.i};
+    drawLayers();
+    if (S.lySel && playingPrev()) $("#player").currentTime = D.g.a;
+    return;
+  }
+  const r2 = x => +x.toFixed(2);
+  if (D.kind === "sesefektler") it.zaman = r2(D.a);
+  else {
+    const keepOpen = D.g.open && D.mode !== "r";
+    it.bas = r2(D.a);
+    if (!keepOpen && D.g.rs) it.son = r2(Math.min(D.T, D.b));
+  }
+  S.lySel = null;
+  edQueueSave(`Zamanı değişti: ${lyName(D.kind, it).slice(0, 30)} @ ${fmtT(D.a)}`);
+}
+$("#etLayers").addEventListener("pointerup", lyEnd);
+$("#etLayers").addEventListener("pointercancel", () => { lyDrag = null; drawLayers(); });
+
 const SHORTCUTS = [["Boşluk", "Oynat / durdur"], ["← →", "1 sn geri / ileri (Shift: 5 sn)"], ["I / O", "Başlangıç / bitiş = şu an"],
   ["A", "Silme başı"], ["B", "A'dan buraya kadar sil"], ["P", "Önizle"], ["Ctrl+S", "Kaydet (dışa aktar)"],
-  ["Ctrl+Z / Ctrl+Y", "Geri al / ileri al"], ["1–4", "Sağ panel sekmeleri"], ["/", "Komut kutusuna git"]];
+  ["Ctrl+Z / Ctrl+Y", "Geri al / ileri al"], ["1–6", "Sağ panel sekmeleri"], ["Delete", "Şeritte seçili öğeyi sil"], ["/", "Komut kutusuna git"]];
 
 async function loadProjects() {
   const box = $("#projList");
@@ -962,7 +1149,33 @@ function simdiOut() {
   return 0;
 }
 let sfxAudio = null;
+function playMusic(ad) {
+  if (sfxAudio) sfxAudio.pause();
+  if (S.mzPlaying === ad) { S.mzPlaying = null; return; }
+  S.mzPlaying = ad;
+  sfxAudio = new Audio("/api/muzik/dinle?ad=" + encodeURIComponent(ad));
+  sfxAudio.onended = () => { S.mzPlaying = null; if (S.edTab === "ses" && S.edit) renderEdInspector(); };
+  sfxAudio.play().catch(() => {});
+}
+function showKapak(res, again) {
+  if (!res) return;
+  const box = $("#stageImg");
+  box.querySelector("img").src = "/api/resim?yol=" + encodeURIComponent(res.cikti) + "&t=" + (res.ts || Date.now());
+  box.classList.remove("hidden");
+  $("#player").pause();
+  $("#stageEmpty").classList.add("hidden");
+  $("#viewerName").textContent = "Kapak · " + res.ad;
+  $("#viewerInfo").textContent = res.zaman != null ? `${fmtT(res.zaman)} anındaki kare` : "";
+  if (again) return;
+  res.ts = Date.now(); res.kaynak = S.edit && S.edit.kaynak;
+  S.lastKapak = res;
+  addMsg("bot", `🖼 Kapak hazır: ${res.ad}\nÇıktılar klasörüne kaydedildi.`);
+  if (S.edit && S.edTab === "hizli") renderEdInspector();
+  refresh();
+}
+$("#stageImg").onclick = () => $("#stageImg").classList.add("hidden");
 function playSfx(ad) {
+  S.mzPlaying = null;
   if (sfxAudio) sfxAudio.pause();
   sfxAudio = new Audio("/api/sfx/dinle?ad=" + encodeURIComponent(ad));
   sfxAudio.play().catch(() => {});
@@ -983,6 +1196,7 @@ function maybeAutoPrev() {
 }
 $("#edInspector").addEventListener("input", e => {
   const el = e.target, k = el.dataset.k;
+  if (/^(kp|stk)[A-Z]/.test(el.id)) S[el.id] = el.value;
   if (el.type === "range" && el.nextElementSibling) el.nextElementSibling.textContent = (+el.value).toFixed(el.step < 1 ? (el.step < 0.1 ? 2 : 1) : 0);
   if (!k || !S.edit) return;
   let v = el.type === "checkbox" ? el.checked : el.value;
@@ -999,6 +1213,63 @@ $("#edInspector").addEventListener("click", async e => {
   if (chip) { setP(ed(), chip.dataset.k, chip.dataset.v); return edQueueSave("Elle ayar"); }
   const cmd = e.target.closest("[data-cmd]");
   if (cmd) return edSend(cmd.dataset.cmd);
+  const pos = e.target.closest("[data-pos]");
+  if (pos) {
+    const g = pos.closest("[data-pg]").dataset.pg;
+    S.pg[g] = pos.dataset.pos;
+    pos.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === pos));
+    return;
+  }
+  const tp = e.target.closest("[data-sablon]");
+  if (tp) {
+    try {
+      const r = await api("/api/edit/sablon", {yol: S.edit.kaynak, sablon: tp.dataset.sablon});
+      applyEdit(r); addMsg("bot", "🪄 " + r.mesaj); maybeAutoPrev();
+    } catch (err) { addMsg("bot", "⚠️ " + err.message); }
+    return;
+  }
+  if (e.target.id === "btnKapak") {
+    try {
+      const job = await api("/api/edit/kapak", {yol: S.edit.kaynak, baslik: $("#kpBaslik").value, renk: $("#kpRenk").value, konum: $("#kpKonum").value, cikartma: $("#kpStk").value});
+      watchEdJob(job);
+    } catch (err) { addMsg("bot", "⚠️ " + err.message); }
+    return;
+  }
+  if (e.target.closest("[data-kapak-show]")) return showKapak(S.lastKapak, true);
+  const mp = e.target.closest("[data-mz-play]");
+  if (mp) { playMusic(mp.dataset.mzPlay); return renderEdInspector(); }
+  const mu = e.target.closest("[data-mz-use]");
+  if (mu) {
+    const v = mu.dataset.mzUse, m = (S.cat.muzik || []).find(x => x.anahtar === v);
+    ed().muzik.dosya = v;
+    if (v && (!ed().muzik.seviye || ed().muzik.seviye > 0.8)) ed().muzik.seviye = 0.4;
+    if (v) ed().ses.ducking = true;
+    return edQueueSave(v ? `Müzik: ${m ? m.ad : v}` : "Müzik kaldırıldı");
+  }
+  const yd = e.target.closest("[data-ydel]");
+  if (yd) { const y = ed().yazilar.splice(+yd.dataset.ydel, 1)[0]; return edQueueSave(`Yazı silindi: ${y.metin.slice(0, 20)}`); }
+  const fd = e.target.closest("[data-fixdel]");
+  if (fd) { ed().altyazi.duzeltmeler.splice(+fd.dataset.fixdel, 1); return edQueueSave("Altyazı düzeltmesi silindi"); }
+  if (e.target.id === "btnFix") {
+    const eski = $("#fxEski").value.trim(), yeni = $("#fxYeni").value.trim();
+    if (!eski) return $("#fxEski").focus();
+    ed().altyazi.duzeltmeler.push({eski, yeni});
+    return edQueueSave(`Altyazı: "${eski}" → "${yeni}"`);
+  }
+  const sk = e.target.closest("[data-stk]");
+  if (sk) {
+    const ad = sk.dataset.stk, z = simdiOut(), info = (S.cat.cikartmalar || []).find(x => x.anahtar === ad) || {};
+    const metin = info.metinli ? ($("#stkMetin").value.trim() || "Vay!") : "";
+    ed().cikartmalar.push({ad, bas: z, son: +(z + 2.5).toFixed(2), konum: S.pg.stk, boyut: +$("#stkBoy").value, animasyon: $("#stkAnim").value, metin});
+    return edQueueSave(`Çıkartma: ${info.ad || ad} @ ${fmtT(z)}`);
+  }
+  const oz = e.target.closest("[data-ozel]");
+  if (oz) {
+    const z = simdiOut(), ab = oz.dataset.ozel === "abone";
+    ed().cikartmalar.push(ab ? {ad: "abone", bas: z, son: +(z + 3).toFixed(2), konum: "alt", animasyon: "pop"}
+                             : {ad: "geri_sayim", bas: z, son: +(z + 3).toFixed(2), konum: "orta", animasyon: "pop"});
+    return edQueueSave(`${ab ? "Abone ol animasyonu" : "Geri sayım"} @ ${fmtT(z)}`);
+  }
   if (e.target.closest("[data-ozet]")) return edSend(`${Math.max(5, +$("#ozetSn").value || 30)} saniyelik özet çıkar`);
   const sp = e.target.closest("[data-sfx-play]");
   if (sp) return playSfx(sp.dataset.sfxPlay);
@@ -1046,9 +1317,9 @@ $("#edInspector").addEventListener("click", async e => {
   if (e.target.id === "btnAddText") {
     const metin = $("#tTxt").value.trim();
     if (!metin) return $("#tTxt").focus();
-    const bas = $("#tBas").value !== "" ? +$("#tBas").value : simdiOut();
-    const son = $("#tSon").value !== "" ? +$("#tSon").value : +(bas + 3).toFixed(2);
-    ed().yazilar.push({metin, bas, son, konum: $("#tKon").value, boyut: +$("#tBoy").value, renk: $("#tRenk").value, animasyon: $("#tAnim").value, stil: $("#tStil").value});
+    const bas = simdiOut();
+    const son = +(bas + Math.max(0.5, +$("#tSure").value || 3)).toFixed(2);
+    ed().yazilar.push({metin, bas, son, konum: S.pg.yazi, boyut: +$("#tBoy").value, renk: $("#tRenk").value, animasyon: $("#tAnim").value, stil: $("#tStil").value});
     if ($("#tSes").checked) ed().sesefektler.push({ad: "pop", zaman: bas, seviye: 1, sure: 0});
     return edQueueSave(`Yazı: ${metin.slice(0, 30)}`);
   }
@@ -1096,7 +1367,8 @@ $("#edSummary").addEventListener("click", async e => {
   applyEdit(await api("/api/edit/remove", {yol: S.edit.kaynak, anahtar: b.dataset.rm}));
   maybeAutoPrev();
 });
-$("#btnEdReset").onclick = async () => {
+$("#btnEdReset").onclick = async e => {
+  e.preventDefault(); e.stopPropagation();
   if (!S.edit || !confirm("Tüm düzenlemeler sıfırlansın mı? Klipler kalır, ayarları orijinal haline döner. (Geri al ile geri getirebilirsin)")) return;
   applyEdit(await api("/api/edit/save", {yol: S.edit.kaynak, durum: {klipler: ed().klipler.map(c => c.yol)}, etiket: "Hepsi sıfırlandı"}));
 };
@@ -1138,6 +1410,7 @@ $("#etTrack").addEventListener("click", e => {
 });
 $("#player").addEventListener("timeupdate", () => {
   if (S.mode !== "duzenle" || !curClip()) return;
+  lyPlayhead();
   const on = playingSource();
   $("#etHead").style.display = on ? "block" : "none";
   if (on) $("#etHead").style.left = `${100 * $("#player").currentTime / Math.max(0.01, curClip().sure)}%`;
@@ -1167,6 +1440,7 @@ async function edRender(preview, quiet) {
   catch (e) { if (!quiet) addMsg("bot", "⚠️ " + e.message); }
 }
 function watchEdJob(job) {
+  if (job.tur === "kapak") return watchJob(job, "Kapak", showKapak);
   const preview = job.tur === "duzenle_onizleme";
   watchJob(job, preview ? "Önizleme" : "Kaydediliyor", async res => {
     if (res.onizleme) {
@@ -1302,8 +1576,9 @@ function edShortcut(e) {
     case "a": case "A": btn("#btnMarkA"); return true;
     case "b": case "B": btn("#btnCutB"); return true;
     case "p": case "P": btn("#btnEdPrev"); return true;
-    case "1": case "2": case "3": case "4":
+    case "1": case "2": case "3": case "4": case "5": case "6":
       S.edTab = ED_TABS[+k - 1][0]; localStorage.setItem("edTab", S.edTab); if (S.edit) renderEdInspector(); return true;
+    case "Delete": case "Backspace": return lyDelete();
     case "/": e.preventDefault(); $("#chatText").focus(); return true;
     case "?": showShortcuts(); return true;
   }

@@ -154,17 +154,29 @@ Alanlar:
 - ses.efekt: konuşmaya ses efekti: yok, ince, sincap, kalin, canavar, robot, eko, yanki, radyo, telefon, titrek.
   ses.normalle: ses seviyesini dengeler (sosyal medya standardı). ses.ducking: konuşma olunca müziği otomatik kısar.
 - cikis.kalite: taslak (hızlı, 720p), normal (1080p), yuksek (en iyi, kaynak 4K ise 4K).
+- klip.rampa: hız rampası (velocity edit): yok, hizlan, yavasla, vurus (hızlı → ağır çekim → hızlı), yavas_hizli, montaj.
+- muzik.dosya hazır kütüphaneden de olabilir: "kutuphane:trap", "kutuphane:lofi", "kutuphane:epik", "kutuphane:gerilim",
+  "kutuphane:eglenceli", "kutuphane:house", "kutuphane:duygusal" (telifsiz). Kullanıcı müzik türü söylerse bunları kullan.
+- yazilar[].konum ayrıca sol_ust, sag_ust, sol_alt, sag_alt, sol, sag olabilir. yazilar[].x / y: 0–1 arası serbest merkez
+  konumu (-1 = konum alanını kullan).
+- cikartmalar: ÇIKTI zamanında çıkartmalar [{ad, bas, son, konum, x, y, boyut (ekranın % 5–90, 22 normal), animasyon
+  (pop, zipla, salla, yok), metin}]. ad: aşağıdaki çıkartma anahtarlarından biri ya da "geri_sayim" (bas–son arası
+  geriye sayan sayı). "abone" çıkartması abone ol butonu animasyonudur (tık sesi ve ziliyle). konusma/wow/yeni için
+  metin yazılabilir. son bas'tan büyük olmalı (genelde 2.5–3 sn).
+- ilerleme: {aktif, konum ust/alt, renk, kalinlik 3–40}: videonun ne kadarının izlendiğini gösteren çubuk.
+- altyazi.stil: klasik, kutu (CapCut tarzı kutulu vurgu), neon, sade. altyazi.emoji: altyazıya otomatik emoji.
+  altyazi.duzeltmeler: [{eski, yeni}] yanlış anlaşılan kelimeleri düzeltir (yeni "" ise kelime silinir).
 
 Kurallar: Sadece istenen şeyi değiştir, gerisini olduğu gibi koru. Göreli komutlarda ("ilk 3 saniyeyi sil") mevcut kırpmayı
 hesaba kat. eylem: kullanıcı kaydetmek/dışa aktarmak/bitirmek istiyorsa "kaydet", birden fazla formatta (dikey + yatay +
-kare) kaydetmek istiyorsa "kaydet_hepsi", sonucu görmek istiyorsa "onizle", son değişikliği geri almak istiyorsa "geri",
+kare) kaydetmek istiyorsa "kaydet_hepsi", kapak (thumbnail) resmi istiyorsa "kapak", sonucu görmek istiyorsa "onizle", son değişikliği geri almak istiyorsa "geri",
 yoksa "yok". Kullanıcı zaman söylemeden efekt / ses efekti eklerse oynatıcının o anki konumunu kullan. Cevabı kısa, samimi Türkçe ver ve ne yaptığını söyle.
 Yapamayacağın bir şey istenirse (ör. nesne silme) bunu nazikçe söyle ve en yakın seçeneği öner."""
 
 
 def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of, gorseller=(), simdi=None):
     """Video Düzenle komutu. Dönüş: (yeni_durum, cevap, eylem, kaynak)."""
-    from . import editor, sfx
+    from . import cikartma, editor, muzik, sfx
     from .edit_commands import parse
     from .edit_extra import intents
     from .local_ai import _norm
@@ -175,11 +187,11 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
     if not available():
         return local()
     it = intents(_norm(command), False)
-    if it["sil"] or it["ozet"] or it["beat"]:          # ses/hareket analizi gerekir: yerelde hesaplanır
+    if it["sil"] or it["ozet"] or it["beat"] or it["sablon"] or it["kapak"]:   # analiz / hazır şablon: yerelde
         return local()
     schema = {"type": "object", "properties": {
         "durum": editor.json_schema(), "cevap": {"type": "string"},
-        "eylem": {"type": "string", "enum": ["yok", "onizle", "kaydet", "kaydet_hepsi", "geri"]}},
+        "eylem": {"type": "string", "enum": ["yok", "onizle", "kaydet", "kaydet_hepsi", "kapak", "geri"]}},
         "required": ["durum", "cevap", "eylem"], "additionalProperties": False}
     user_sfx = [_rel_str(f) for f in sfx.user_files()]
     text = (f"Projedeki klipler (sırayla): {json.dumps(clip_info, ensure_ascii=False)}\n"
@@ -190,6 +202,8 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
             f"Yerleşik ses efektleri (anahtar: ad): {json.dumps({k: v[0] for k, v in sfx.EFEKTLER.items()}, ensure_ascii=False)}\n"
             f"Kullanıcının ses efekti dosyaları: {json.dumps(user_sfx, ensure_ascii=False)}\n"
             f"Müzik dosyaları: {json.dumps([str(f) for f in music_files], ensure_ascii=False)}\n"
+            f"Hazır müzik kütüphanesi: {json.dumps({m['anahtar']: m['ad'] for m in muzik.catalog()}, ensure_ascii=False)}\n"
+            f"Çıkartmalar (anahtar: ad): {json.dumps({c['anahtar']: c['ad'] for c in cikartma.catalog()}, ensure_ascii=False)}\n"
             f"Mevcut durum:\n{json.dumps(state, ensure_ascii=False)}\n\n"
             f"Kullanıcının komutu: \"{command}\"\n\nKomutu uygula ve güncel durumun tamamını döndür.")
     try:
