@@ -16,7 +16,7 @@ from pathlib import Path
 from flask import Flask, jsonify, request, send_file, abort, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, updater, style as stylemod  # noqa: E402
+from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, sfx, updater, style as stylemod  # noqa: E402
 
 config.ensure_dirs()
 stylemod.ensure_defaults()
@@ -101,7 +101,7 @@ def _files(paths, kind):
     for f in paths:
         info = media.probe(f) if ready else {}
         out.append({"ad": f.name, "yol": _rel(f), "sure": round(info.get("duration", 0), 1),
-                    "boyut": f"{info.get('width', 0)}x{info.get('height', 0)}" if kind != "muzik" else "",
+                    "boyut": f"{info.get('width', 0)}x{info.get('height', 0)}" if kind not in ("muzik", "sfx") else "", "resim": f.suffix.lower() in config.IMAGE_EXT,
                     "mb": round(f.stat().st_size / 1e6, 1), "zaman": f.stat().st_mtime})
     if kind == "cikti":
         out.sort(key=lambda x: -x["zaman"])
@@ -502,24 +502,34 @@ def _edit_key(rel):
     return rel
 
 
+def _in_work(rel):
+    try:
+        p = (config.DATA / rel).resolve()
+    except (OSError, ValueError):
+        return False
+    return config.WORK.resolve() in p.parents and p.is_file()
+
+
 def _fix_state(st):
-    """Müzik yolunu göreli sakla, var olmayan / izin verilmeyen klipleri at."""
+    """Müzik yolunu göreli sakla, var olmayan / izin verilmeyen klipleri, katmanları ve efektleri at."""
     f = st["muzik"]["dosya"]
     if f:
         try:
             st["muzik"]["dosya"] = _rel(f) if Path(f).is_absolute() else f
         except ValueError:
             st["muzik"]["dosya"] = ""
-    ok = []
-    for c in st["klipler"]:
-        try:
-            p = (config.DATA / c["yol"]).resolve()
-        except (OSError, ValueError):
-            continue
-        if config.WORK.resolve() in p.parents and p.is_file():
-            ok.append(c)
-    st["klipler"] = ok
+    st["klipler"] = [c for c in st["klipler"] if _in_work(c["yol"])]
+    st["katmanlar"] = [k for k in st["katmanlar"] if _in_work(k["yol"])]
+    if st["logo"]["dosya"] and not _in_work(st["logo"]["dosya"]):
+        st["logo"]["dosya"] = ""
+    st["sesefektler"] = [e for e in st["sesefektler"] if e["ad"] in sfx.EFEKTLER or _in_work(e["ad"])]
+    if st["gecis_sesi"] and not (st["gecis_sesi"] in sfx.EFEKTLER or _in_work(st["gecis_sesi"])):
+        st["gecis_sesi"] = ""
     return st
+
+
+def _gorseller():
+    return [_rel(f) for f in config.list_media("gorsel")]
 
 
 def _videos():
@@ -582,16 +592,29 @@ def edit_undo():
     return jsonify({**_edit_payload(rel, d), "etiket": label})
 
 
-def _edit_job(rel, preview):
+def _edit_job(rel, preview, formatlar=None, kalite=None):
     if not media.ffmpeg_ready() and addons.STATUS.get("ffmpeg", {}).get("durum") == "indiriliyor":
         raise RuntimeError("FFmpeg daha iniyor, birkaç saniye sonra tekrar dene.")
     st = editor.load(rel)["durum"]
     if not st["klipler"]:
         raise RuntimeError("Projede hiç klip yok. Soldaki videolardan ＋ ile ekle.")
+    formatlar = [f for f in (formatlar or []) if f in editor.ORANLAR]
 
     def work(progress, log):
-        out, total = editor.render(st, preview, progress, log)
-        return {"cikti": _rel(out), "ad": out.name, "sure": round(total, 2), "onizleme": preview}
+        if not formatlar or preview:
+            out, total = editor.render(st, preview, progress, log, kalite=kalite)
+            return {"cikti": _rel(out), "ad": out.name, "sure": round(total, 2), "onizleme": preview}
+        outs = []
+        n = len(formatlar)
+        for k, f in enumerate(formatlar):
+            def prog(p, m, k=k, f=f):
+                progress((k * 100 + p) / n, f"[{k + 1}/{n} · {f}] {m}")
+            out, total = editor.render(st, False, prog, log, oran=f, kalite=kalite, ad_eki=f"_{editor.ORAN_EK[f]}")
+            outs.append(out)
+            log(f"Kaydedildi: {out.name}")
+        progress(100, f"Bitti: {len(outs)} video kaydedildi")
+        return {"cikti": _rel(outs[0]), "ad": ", ".join(o.name for o in outs), "ciktilar": [_rel(o) for o in outs],
+                "sure": round(total, 2), "onizleme": False}
     return start_job("duzenle_onizleme" if preview else "duzenle", work)
 
 
@@ -599,7 +622,7 @@ def _edit_job(rel, preview):
 def edit_render():
     b = request.json
     try:
-        return jsonify(_edit_job(_edit_key(b["yol"]), bool(b.get("onizleme"))))
+        return jsonify(_edit_job(_edit_key(b["yol"]), bool(b.get("onizleme")), b.get("formatlar"), b.get("kalite")))
     except RuntimeError as e:
         return jsonify({"hata": str(e)}), 400
 
@@ -614,8 +637,11 @@ def edit_command():
     infos = editor.clip_infos(d["durum"])
     clip_info = [{"sira": i + 1, "yol": c["yol"], "kaynak_sure": round(inf["duration"], 2)}
                  for i, (c, inf) in enumerate(zip(d["durum"]["klipler"], infos))]
+    simdi = b.get("simdi")
+    simdi = float(simdi) if isinstance(simdi, (int, float)) else None
     new, reply, action, source = ai.interpret_edit(text, d["durum"], clip_info, config.list_media("muzik"),
-                                                   _videos(), int(b.get("secili") or 0), _dur_of)
+                                                   _videos(), int(b.get("secili") or 0), _dur_of,
+                                                   gorseller=_gorseller(), simdi=simdi)
     old = d["durum"]
     if action in ("geri", "ileri"):
         d, _ = editor.undo(rel, action == "ileri")
@@ -623,14 +649,72 @@ def edit_command():
         d = editor.save(rel, _fix_state(new), f"Komut: {text[:50]}")
     changed = d["durum"] != old
     job = None
-    want = ("kaydet" if action == "kaydet" else
+    want = ("kaydet" if action in ("kaydet", "kaydet_hepsi") else
             "onizle" if action == "onizle" or (b.get("oto_onizle") and changed) else None)
     if want:
         try:
-            job = _edit_job(rel, want == "onizle")
+            job = _edit_job(rel, want == "onizle", ["9:16", "16:9", "1:1"] if action == "kaydet_hepsi" else None)
         except RuntimeError as e:
             reply += f"\n⚠️ {e}"
     return jsonify({**_edit_payload(rel, d), "cevap": reply, "kaynak_ai": source, "is": job})
+
+
+# ---------------------------------------------------------------- ses efektleri
+@app.get("/api/sfx")
+def sfx_list():
+    return jsonify({"yerlesik": sfx.catalog(),
+                    "kullanici": [{"ad": f.stem, "yol": _rel(f)} for f in config.list_media("sfx")],
+                    "gecisler": editor.GECIS_AD, "efektler": editor.EFEKT_AD, "animasyonlar": editor.ANIM_AD,
+                    "ses_efektleri": editor.SES_EFEKT_AD, "hareketler": editor.HAREKET_AD, "konumlar": editor.KONUM_AD})
+
+
+@app.get("/api/sfx/dinle")
+def sfx_play():
+    ad = request.args.get("ad", "")
+    if ad in sfx.EFEKTLER:
+        return send_file(sfx.builtin_path(ad), mimetype="audio/wav", max_age=86400)
+    p = _safe(ad)
+    if not p.is_file():
+        abort(404)
+    return send_file(p, conditional=True)
+
+
+# ---------------------------------------------------------------- projeler
+@app.get("/api/projects")
+def projects_list():
+    return jsonify({"projeler": editor.list_projects()})
+
+
+@app.post("/api/projects/save")
+def projects_save():
+    b = request.json
+    rel = _edit_key(b["yol"])
+    name = (b.get("ad") or "").strip()
+    if not name:
+        return jsonify({"hata": "Proje adı boş"}), 400
+    editor.save_project(name, editor.load(rel)["durum"])
+    return jsonify({"projeler": editor.list_projects(), "mesaj": f"'{name}' projesi kaydedildi"})
+
+
+@app.post("/api/projects/open")
+def projects_open():
+    b = request.json
+    try:
+        name, st = editor.load_project(b["dosya"])
+    except (OSError, ValueError, KeyError):
+        return jsonify({"hata": "Proje açılamadı"}), 404
+    st = _fix_state(st)
+    if not st["klipler"]:
+        return jsonify({"hata": "Bu projedeki videolar artık klasörde yok."}), 400
+    rel = st["klipler"][0]["yol"]
+    d = editor.save(rel, st, f"Proje açıldı: {name}")
+    return jsonify({**_edit_payload(rel, d), "mesaj": f"'{name}' açıldı"})
+
+
+@app.post("/api/projects/delete")
+def projects_delete():
+    editor.delete_project(request.json["dosya"])
+    return jsonify({"projeler": editor.list_projects()})
 
 
 # ---------------------------------------------------------------- güncelleme

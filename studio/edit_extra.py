@@ -1,0 +1,438 @@
+"""Video Düzenle: 3.3 komutları (akıllı kurgu, ses efektleri, görüntü efektleri, katmanlar, logo, kalite).
+
+edit_commands.parse bu modülü çağırır. Burada tanınan niyetler eski kuralların yanlış tetiklenmesini de engeller
+(ör. "boom sesini kaldır" tüm sesi kapatmasın, "yavaş zoom ekle" sabit zoom yapmasın).
+"""
+import copy
+import re
+from pathlib import Path
+
+from . import editor, sfx
+from .local_ai import _norm, _has
+
+NUM = r"(\d+(?:[.,]\d+)?)"
+
+VFX_WORDS = (
+    (("sallan", "sarsinti efekt", "deprem efekt", "titret", "kamera sars", "shake"), "sallanma"),
+    (("zoom efekt", "ani zoom", "punch", "zoom vurus", "vurus zoom", "zoom in efekt", "hizli zoom", "zoom patlat"), "zoom_vurus"),
+    (("flas efekt", "flash efekt", "beyaz flas", "flas patlat", "flas ver", "flash ver", "flas at"), "flas"),
+    (("glitch",), "glitch"),
+    (("rgb", "renk kaymasi", "kromatik"), "rgb"),
+    (("bulaniklastir", "bulanik efekt", "bulaniklik efekt", "blur efekt", "bulaniklik ver"), "bulanik"),
+    (("negatif",), "negatif"),
+    (("eski film", "film efekt", "film greni", "grain", "kumlanma", "eski kamera"), "film"),
+    (("parlama", "glow", "isilti", "parilti"), "parlama"),
+)
+KB_WORDS = (
+    (("yavas yakinlas", "yavasca yakinlas", "yavas zoom", "ken burns", "yaklasarak", "yavas yaklas", "yavasca yaklas",
+      "kamera hareketi", "yavas yavas yakinlas"), "yaklas"),
+    (("yavas uzaklas", "yavasca uzaklas", "uzaklasarak", "yavas yavas uzaklas"), "uzaklas"),
+    (("sola kaydir", "sola dogru kay", "sola pan", "sola kayarak"), "sola"),
+    (("saga kaydir", "saga dogru kay", "saga pan", "saga kayarak"), "saga"),
+)
+VOICE_WORDS = (
+    (("robot",), "robot"), (("sincap", "cizgi film sesi", "chipmunk"), "sincap"),
+    (("ince ses", "sesi incelt", "sesimi incelt", "tiz ses", "kadin sesi", "cocuk sesi"), "ince"),
+    (("canavar", "seytan sesi", "korkunc ses"), "canavar"),
+    (("kalin ses", "sesi kalinlastir", "sesimi kalinlastir", "bas ses", "erkek sesi", "kalinlastir"), "kalin"),
+    (("magara", "yanki", "katedral"), "yanki"), (("eko",), "eko"),
+    (("radyo",), "radyo"), (("telefon",), "telefon"), (("titrek", "vibrato"), "titrek"),
+)
+ANIM_WORDS = (
+    (("daktilo", "yazilarak", "harf harf", "tek tek harf", "yaziliyormus"), "daktilo"),
+    (("pop", "buyuyerek", "patlayarak", "aniden belir"), "pop"),
+    (("soldan",), "kay_sol"), (("sagdan",), "kay_sag"),
+    (("asagidan", "yukselerek", "alttan"), "kay_asagi"),
+    (("belirerek", "solarak", "yavasca belir", "fade ile"), "solarak"),
+    (("ziplayarak", "ziplayan", "hoplayarak", "ziplasin"), "zipla"),
+    (("animasyonsuz", "sade yazi", "animasyonu kaldir"), "yok"),
+)
+STYLE_WORDS = ((("kutulu", "kutu icinde", "arka planli", "arkasi siyah", "kutu"), "kutu"),
+               (("golgeli", "golge"), "golge"), (("neon", "parlayan yazi"), "neon"),
+               (("konturlu", "kenarli", "normal yazi stili"), "kontur"))
+POS_WORDS = (("sag ust", "sag_ust"), ("sol ust", "sol_ust"), ("sag alt", "sag_alt"), ("sol alt", "sol_alt"),
+             ("tam ekran", "tam"), ("tum ekran", "tam"), ("ortaya", "orta"), ("ortada", "orta"))
+LAYER_CTX = ("kose", "pip", "resim icinde", "kucuk pencere", "yesil ekran", "green screen", "greenscreen", "katman",
+             "ustune", "uzerine", "overlay", "kroma", "chroma")
+SMART_SIL = ("bosluk", "sessiz yer", "sessiz kisim", "sessizlik", "duraksama", "olu an", "nefes yer", "bos kisim",
+             "bos yer", "sessiz an", "konusmayan yer")
+SMART_OZET = ("ozet", "en iyi an", "highlight", "en guzel an", "en heyecanli", "one cikan", "en iyi kisim",
+              "en hareketli")
+SMART_BEAT = ("ritme gore", "ritmine gore", "muzige gore kes", "vurusa gore", "vuruslara gore", "beat", "ritimle",
+              "ritme uygun", "ritmine uygun", "vuruslarla", "muzikle senkron", "ritme senkron", "muzigin ritmi")
+TIME = r"(\d+:\d{1,2}(?:[.,]\d+)?|\d+(?:[.,]\d+)?)"
+
+
+def _num(x):
+    return float(x.replace(",", "."))
+
+
+def _t(x):
+    if ":" in x:
+        m, s = x.split(":", 1)
+        return int(m) * 60 + _num(s)
+    return _num(x)
+
+
+def _at(t):
+    """'3. saniyede', '3 sn'de', '0:05'te' -> 3.0"""
+    m = re.search(TIME + r"\s*\.?\s*(?:sn|saniye|san|s)?\s*'?\s*(?:de|da|te|ta|ye|ya|e|a|inci|nci|uncu|ncu)\b", t)
+    if not m:
+        m = re.search(TIME + r"\s*\.?\s*(?:sn|saniye)\w*", t)
+    return _t(m[1]) if m else None
+
+
+def _range(t):
+    m = re.search(TIME + r"\s*\.?\s*(?:sn|saniye)?\S*\s*(?:ile|-|–|ila)\s*" + TIME, t)
+    if m:
+        a, b = _t(m[1]), _t(m[2])
+        if b > a:
+            return a, b
+    m = re.search(TIME + r"\s*\.?\s*(?:sn|saniye)?\S*?(?:den|dan|ten|tan)\s+" + TIME, t)
+    if m:
+        a, b = _t(m[1]), _t(m[2])
+        if b > a:
+            return a, b
+    return None
+
+
+def _strength(t):
+    if _has(t, "hafif", "az ", "biraz", "yumusak"):
+        return 0.6
+    if _has(t, "sert", "guclu", "cok", "asiri", "fazla", "yogun"):
+        return 1.6
+    return 1.0
+
+
+def intents(t, text_mode):
+    """Eski kuralları susturmak için hangi yeni niyetlerin bulunduğu."""
+    keys = sfx.find(t)
+    if text_mode and not _has(t, "sesi", "ses efekt", "sesli"):      # yazı komutunda "pop", "daktilo" animasyondur
+        keys = []
+    sfx_ctx = _has(t, "ses", "efekt", "ekle", "koy", "cal", "olsun", "patlat", "gelsin", "duyulsun", "gecis", "basa",
+                   "sona", "basta", "sonda") or _at(t) is not None or _range(t) is not None or len(t.split()) <= 2
+    vfx = [k for words, k in VFX_WORDS if _has(t, *words)]
+    gecis_ctx = _has(t, "gecis", "arasina", "aralarina", "klipler arasi")
+    if "glitch" in vfx and (gecis_ctx or "glitch" in keys):
+        vfx.remove("glitch")
+    if "parlama" in vfx and _has(t, "parlaklik", "parlak yap", "daha parlak"):
+        vfx.remove("parlama")
+    has_time = bool(re.search(r"\d", t))
+    if has_time and not gecis_ctx and _has(t, "zoom") and not _has(t, "yakinlastir") and "zoom_vurus" not in vfx:
+        vfx.append("zoom_vurus")
+    if has_time and not gecis_ctx and _has(t, "flas", "flash") and "flas" not in vfx:
+        vfx.append("flas")
+    if (_range(t) or _at(t) is not None) and _has(t, "siyah beyaz", "siyah-beyaz") and "siyah_beyaz" not in vfx:
+        vfx.append("siyah_beyaz")
+    kb = next((k for words, k in KB_WORDS if _has(t, *words)), None)
+    voice = next((k for words, k in VOICE_WORDS if _has(t, *words)), None)
+    if voice and not _has(t, "ses", "konusma", "efekt", "yap", "ekle", "olsun", "ver", "koy"):
+        voice = None
+    if voice == "telefon" and _has(t, "telefon icin", "telefona", "telefonda"):
+        voice = None
+    return {
+        "sfx": keys if (keys and sfx_ctx) else [],
+        "sfx_rm": _has(t, "ses efektlerini", "ses efektleri", "efekt seslerini", "gecis sesini", "gecis seslerini"),
+        "gecis_sesi": _has(t, "gecis sesi", "gecis efekti sesi", "gecislere ses", "her gecise ses", "gecis sesleri"),
+        "vfx": vfx,
+        "kb": kb,
+        "kb_rm": _has(t, "hareketi kaldir", "kamera hareketini kaldir", "hareketleri kaldir"),
+        "voice": voice,
+        "voice_rm": _has(t, "ses efektini kaldir", "normal ses", "sesi normale", "ses degistiriciyi kaldir", "sesi duzelt"),
+        "norm": _has(t, "sesi dengele", "ses seviyesini dengele", "sesi esitle", "seviyeleri esitle", "normalize",
+                     "ses seviyesini esitle", "sesi standart", "ses dengele", "sesleri dengele"),
+        "duck": _has(t, "ducking", "konusunca muzig", "konusurken muzig", "konusmada muzig", "muzik konusmayi",
+                     "konusma olunca muzig", "otomatik kis", "konusmayi bastirmasin", "konusmanin altinda"),
+        "layer": _has(t, *LAYER_CTX) or (not text_mode and _has(t, "sag ust", "sol ust", "sag alt", "sol alt")
+                                         and _has(t, "koy", "ekle", "yerlestir", "olsun")
+                                         and not _has(t, "yazi", "metin", "altyazi", "logo", "filigran")),
+        "logo": _has(t, "logo", "filigran", "watermark"),
+        "sil": _has(t, *SMART_SIL) and _has(t, "sil", "kes", "cikar", "at", "temizle", "kaldir", "kisalt", "yok et"),
+        "ozet": _has(t, *SMART_OZET) or (bool(re.search(NUM + r"\s*(?:sn|saniye)", t)) and _has(t, "shorts", "reels", "tiktok")
+                                         and _has(t, "cikar", "olustur", "hazirla", "kes")),
+        "beat": _has(t, *SMART_BEAT),
+        "quality": next((q for words, q in ((("yuksek kalite", "4k", "en iyi kalite", "en yuksek kalite", "kaliteli kaydet",
+                                               "kaliteyi artir", "kaliteyi yukselt"), "yuksek"),
+                                             (("taslak", "dusuk kalite", "hizli kaydet", "kaliteyi dusur"), "taslak"),
+                                             (("normal kalite", "standart kalite", "orta kalite"), "normal"))
+                         if _has(t, *words)), None),
+        "multi": _has(t, "tum formatlarda", "her formatta", "hem dikey hem yatay", "tum boyutlarda", "butun formatlarda",
+                      "butun platformlar", "tum platformlar", "her platform", "3 formatta", "uc formatta"),
+    }
+
+
+def any_new(it):
+    return any(it[k] for k in it)
+
+
+def _pick_file(scan, files, prefer=None, exts=None):
+    cand = [f for f in files if exts is None or Path(f).suffix.lower() in exts]
+    named = [f for f in cand if len(_norm(Path(f).stem)) >= 3 and _norm(Path(f).stem).replace("_", " ") in scan.replace("_", " ")]
+    if named:
+        return named[0]
+    if prefer:
+        pf = [f for f in cand if any(p in _norm(Path(f).stem) for p in prefer)]
+        if pf:
+            return pf[0]
+    return cand[0] if cand else None
+
+
+def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, simdi, text_mode, done):
+    """Yeni niyetleri durumda uygular. Dönüş: eylem (None / 'kaydet_hepsi')."""
+    from . import smart
+    clips = s["klipler"]
+    durs = [dur_of(c["yol"]) for c in clips]
+    lay, total = editor.layout(s, durs) if clips else ([], 0.0)
+    rng, at = _range(t), _at(t)
+    now = simdi if simdi is not None else 0.0
+    action = None
+    neg = _has(t, "kaldir", "sil", "istemiyorum", "olmasin", "iptal", "kapat", "cikar", "temizle")
+
+    # ------------------------------------------------ akıllı kurgu
+    if it["sil"] and clips:
+        idxs = refs or list(range(len(clips)))
+        new, gain, cnt = smart.remove_silences(s, idxs, dur_of, strength=1.4 if _has(t, "agresif", "hepsini", "tamamen", "daha fazla") else 1.0)
+        s.update(new)
+        done.append(f"{cnt} sessiz bölüm silindi, video {gain:g} sn kısaldı" if cnt else
+                    "silinecek belirgin bir sessizlik bulamadım (konuşma sürekli ya da videoda ses yok)")
+    if it["ozet"] and clips:
+        m = re.search(NUM + r"\s*(?:sn|saniye)", t)
+        cur = editor.output_duration(s, durs)
+        target = _num(m[1]) if m else min(30.0, max(5.0, cur / 2))
+        if target >= cur - 0.5:
+            done.append(f"video zaten {cur:.1f} sn; özet için daha kısa bir süre söyle")
+        else:
+            new, got = smart.highlights(s, target, dur_of)
+            s.update(new)
+            done.append(f"en iyi anlardan {got:g} sn'lik özet çıkarıldı ({len(new['klipler'])} parça)")
+    if it["beat"] and clips:
+        mf = None
+        for f in music_files:
+            if _norm(Path(f).stem) and _norm(Path(f).stem) in t:
+                mf = f
+        if not mf and s["muzik"]["dosya"]:
+            p = Path(s["muzik"]["dosya"])
+            mf = p if p.is_absolute() else editor.DATA / p
+        if not mf and music_files:
+            mf = music_files[0]
+        if not mf:
+            done.append("ritme göre kesmek için önce Müzik klasörüne bir şarkı ekle")
+        else:
+            m = re.search(NUM + r"\s*(?:sn|saniye)", t)
+            every = 1 if _has(t, "her vurus", "her beat", "hizli kes") else (4 if _has(t, "yavas", "sakin") else 2)
+            new, bpm, cnt = smart.beat_cut(s, Path(mf), dur_of, _num(m[1]) if m else None, every)
+            if new:
+                s.update(new)
+                s["muzik"]["dosya"] = str(mf)
+                done.append(f"müziğin ritmine göre {cnt} kesimlik montaj yapıldı ({bpm} BPM, {Path(mf).name})")
+            else:
+                done.append("müzikte belirgin bir ritim bulamadım")
+        clips = s["klipler"]
+
+    # ------------------------------------------------ ses efektleri
+    if it["sfx_rm"] and neg and not it["sfx"]:
+        if _has(t, "gecis ses"):
+            s["gecis_sesi"] = ""
+            done.append("geçiş sesleri kaldırıldı")
+        else:
+            s["sesefektler"], s["gecis_sesi"] = [], ""
+            done.append("tüm ses efektleri kaldırıldı")
+    elif it["sfx"] and neg and _has(t, "kaldir", "sil", "cikar", "istemiyorum"):
+        before = len(s["sesefektler"])
+        s["sesefektler"] = [e for e in s["sesefektler"] if e["ad"] not in it["sfx"]]
+        if s["gecis_sesi"] in it["sfx"]:
+            s["gecis_sesi"] = ""
+        done.append(f"{', '.join(sfx.display(k) for k in it['sfx'])} kaldırıldı ({before - len(s['sesefektler'])} adet)")
+    elif it["sfx"] or it["gecis_sesi"]:
+        keys = it["sfx"] or ["whoosh"]
+        lv = 1.6 if _has(t, "yuksek", "guclu", "sert") else (0.5 if _has(t, "hafif", "kisik", "alcak") else 1.0)
+        if it["gecis_sesi"] or _has(t, "her gecis", "gecislere", "gecislerde", "kesimlere", "her kesim", "klip gecis",
+                                    "her klip", "kliplerin arasina", "klipler arasina", "geciste"):
+            s["gecis_sesi"] = keys[0]
+            done.append(f"her geçişe {sfx.display(keys[0])} sesi eklendi")
+        elif _has(t, "yazilara", "yazilarda", "her yazi", "yazilar cikinca", "yazi cikinca"):
+            for y in s["yazilar"]:
+                s["sesefektler"].append({"ad": keys[0], "zaman": y["bas"], "seviye": lv, "sure": 0})
+            done.append(f"{len(s['yazilar'])} yazının çıkışına {sfx.display(keys[0])} eklendi" if s["yazilar"]
+                        else "henüz yazı yok, önce yazı ekle")
+        elif _has(t, "efektlere", "efektlerde", "her efekt") and s["efektler"]:
+            for e in s["efektler"]:
+                s["sesefektler"].append({"ad": keys[0], "zaman": e["bas"], "seviye": lv, "sure": 0})
+            done.append(f"{len(s['efektler'])} efekte {sfx.display(keys[0])} eklendi")
+        else:
+            if rng:
+                z, sure = rng[0], rng[1] - rng[0]
+            elif at is not None:
+                z, sure = at, 0
+            elif _has(t, "basa", "basta", "baslangic", "acilis"):
+                z, sure = 0.0, 0
+            elif _has(t, "sona", "sonda", "bitis", "kapanis"):
+                z, sure = max(0.0, total - max(sfx.length(k) for k in keys if k in sfx.EFEKTLER) - 0.1), 0
+            else:
+                z, sure = now, 0
+            for k in keys:
+                s["sesefektler"].append({"ad": k, "zaman": round(z, 2), "seviye": lv,
+                                         "sure": round(sure, 2) if k == "bip" else 0})
+            done.append(f"{', '.join(sfx.display(k) for k in keys)} eklendi ({z:g}. sn{f', {sure:g} sn' if sure and 'bip' in keys else ''})")
+    if _has(t, "ses efektleri neler", "hangi ses efektleri", "ses efektlerini listele", "efekt listesi", "hangi efektler var"):
+        cats = {}
+        for k, v in sfx.EFEKTLER.items():
+            cats.setdefault(v[1], []).append(v[0])
+        done.append("ses efektleri → " + " | ".join(f"{c}: {', '.join(x)}" for c, x in cats.items()) +
+                    ". Görüntü efektleri → " + ", ".join(editor.EFEKT_AD.values()))
+
+    # ------------------------------------------------ ses: efekt / dengeleme / ducking
+    a = s["ses"]
+    if it["voice_rm"] and not it["voice"]:
+        a["efekt"] = "yok"
+        done.append("ses efekti kaldırıldı")
+    elif it["voice"]:
+        a["efekt"] = "yok" if neg else it["voice"]
+        done.append(f"ses efekti: {editor.SES_EFEKT_AD.get(a['efekt'], 'yok')}")
+    if it["norm"]:
+        a["normalle"] = not (neg and _has(t, "dengelemeyi"))
+        done.append("ses seviyesi dengeleme " + ("açık" if a["normalle"] else "kapalı"))
+    if it["duck"]:
+        a["ducking"] = not (neg and _has(t, "ducking", "otomatik kismayi"))
+        done.append("konuşma olunca müzik otomatik kısılacak" if a["ducking"] else "otomatik müzik kısma kapalı")
+
+    # ------------------------------------------------ görüntü efektleri
+    if _has(t, "efektleri kaldir", "efektleri sil", "gorsel efektleri", "tum efektleri kaldir", "efektlerin hepsini") \
+            and neg and not it["sfx_rm"] and not it["vfx"]:
+        s["efektler"] = []
+        done.append("görüntü efektleri kaldırıldı")
+    elif it["vfx"] and neg and _has(t, "kaldir", "sil", "istemiyorum", "cikar"):
+        s["efektler"] = [e for e in s["efektler"] if e["ad"] not in it["vfx"]]
+        done.append(f"{', '.join(editor.EFEKT_AD[k] for k in it['vfx'])} kaldırıldı")
+    elif it["vfx"]:
+        g = _strength(t)
+        for k in it["vfx"]:
+            momentary = k in editor.MOMENTARY
+            if rng:
+                spans = [(rng[0], rng[1])]
+            elif at is not None:
+                spans = [(at, 0.0)]
+            elif len(lay) > 1 and _has(t, "gecis", "arasina", "aralarina", "klipler arasi"):
+                mids = [L["bas"] + L["gecis_suresi"] / 2 for L in lay[1:]]
+                spans = ([(max(0.0, m - (0.05 if k != "sallanma" else 0.2)), 0.0) for m in mids] if momentary
+                         else [(max(0.0, m - 0.4), m + 0.4) for m in mids])
+            elif _has(t, "basa", "basta", "baslangic"):
+                spans = [(0.0, 0.0 if momentary else 2.0)]
+            elif _has(t, "sona", "sonda"):
+                spans = [(max(0.0, total - (editor.MOMENTARY.get(k, 2.0))), 0.0)]
+            elif momentary:
+                spans = [(now, 0.0)]
+            else:
+                spans = [(0.0, 0.0)]
+            for b, e in spans:
+                s["efektler"].append({"ad": k, "bas": round(b, 2), "son": round(e, 2), "guc": g})
+            where = ("her geçişte" if len(spans) > 1 else
+                     f"{spans[0][0]:g}–{spans[0][1]:g} sn" if spans[0][1] else
+                     ("tüm videoda" if not momentary and spans[0][0] == 0 else f"{spans[0][0]:g}. sn"))
+            done.append(f"{editor.EFEKT_AD[k]} efekti ({where})")
+
+    # ------------------------------------------------ Ken Burns
+    if it["kb_rm"]:
+        for i in (refs or range(len(clips))):
+            clips[i]["hareket"] = "yok"
+        done.append("kamera hareketi kaldırıldı")
+    elif it["kb"] and clips:
+        for i in (refs or range(len(clips))):
+            clips[i]["hareket"] = it["kb"]
+        who = ", ".join(f"{i + 1}." for i in refs) + " klip" if refs else "tüm klipler"
+        done.append(f"{editor.HAREKET_AD[it['kb']]} ({who})")
+
+    # ------------------------------------------------ katman (PiP / yeşil ekran)
+    if it["layer"] and not it["logo"]:
+        green = _has(t, "yesil ekran", "green screen", "greenscreen", "kroma", "chroma")
+        if neg and _has(t, "kaldir", "sil", "cikar"):
+            s["katmanlar"] = [k for k in s["katmanlar"] if not k["yesil_ekran"]] if green else []
+            done.append("yeşil ekran katmanı kaldırıldı" if green else "üst katmanlar kaldırıldı")
+        else:
+            vids = [g for g in gorseller if Path(g).suffix.lower() not in editor.IMAGE_EXT]
+            pool = (list(gorseller) + [v for v in videos]) if not green else (vids + list(videos))
+            f = _pick_file(scan, pool, prefer=("yesil", "green", "chroma", "kroma") if green else None)
+            if f and not _has(t, *LAYER_CTX) and _norm(Path(f).stem).replace("_", " ") not in scan.replace("_", " "):
+                f = None                                  # yalnızca konum söylendi, dosya adı yok: katman ekleme
+                done.append("hangi dosyayı koyayım? Dosyanın adını yaz (ör. \"b_roll'u sol alta koy\")")
+            elif not f:
+                done.append("eklenecek dosya yok: Görseller klasörüne bir video ya da resim ekle")
+            else:
+                konum = next((p for w, p in POS_WORDS if _has(t, w)), "tam" if green else "sag_ust")
+                pct = re.search(r"%\s*" + NUM, t)
+                boyut = int(_num(pct[1])) if pct else (55 if _has(t, "buyuk") else 25 if _has(t, "kucuk") else 35)
+                if rng:
+                    b, e = rng
+                elif at is not None:
+                    b, e = at, 0.0
+                else:
+                    b, e = 0.0, 0.0
+                s["katmanlar"].append({"yol": f, "bas": round(b, 2), "son": round(e, 2), "konum": konum, "boyut": boyut,
+                                       "yesil_ekran": green, "opaklik": 1.0,
+                                       "sessiz": _has(t, "sessiz", "sesi olmadan", "sesini kapat")})
+                done.append(f"{'yeşil ekran' if green else 'resim içinde resim'}: {Path(f).name} ({editor.KONUM_AD[konum]}, {b:g}. sn'den)")
+
+    # ------------------------------------------------ logo
+    if it["logo"]:
+        lg = s["logo"]
+        if neg and _has(t, "kaldir", "sil", "cikar", "istemiyorum"):
+            lg["dosya"] = ""
+            done.append("logo kaldırıldı")
+        else:
+            f = _pick_file(scan, gorseller, prefer=("logo", "filigran", "marka"), exts=editor.IMAGE_EXT) or \
+                _pick_file(scan, gorseller, prefer=("logo",))
+            named = _pick_file(scan, gorseller, exts=None) if any(
+                len(_norm(Path(g).stem)) >= 3 and _norm(Path(g).stem).replace("_", " ") in scan.replace("_", " ")
+                for g in gorseller) else None
+            if f or lg["dosya"]:
+                if named or not lg["dosya"]:
+                    lg["dosya"] = named or f
+                lg["konum"] = next((p for w, p in POS_WORDS if _has(t, w) and p != "tam"), lg["konum"])
+                if _has(t, "buyut", "daha buyuk", "buyuk"):
+                    lg["boyut"] = min(60, int(lg["boyut"] * 1.4))
+                elif _has(t, "kucult", "daha kucuk", "kucuk"):
+                    lg["boyut"] = max(4, int(lg["boyut"] / 1.4))
+                if _has(t, "saydam", "silik", "transparan", "seffaf"):
+                    lg["opaklik"] = 0.45
+                elif _has(t, "net", "belirgin", "opak"):
+                    lg["opaklik"] = 1.0
+                done.append(f"logo: {Path(lg['dosya']).name} ({editor.KONUM_AD[lg['konum']]})")
+            else:
+                done.append("logo için önce soldaki Görseller klasörüne bir PNG ekle")
+
+    # ------------------------------------------------ yazı animasyonu / stili (var olan yazılara)
+    if not text_mode and not it["sfx"] and s["yazilar"] and _has(t, "yazilari", "yazilara", "yaziyi", "yaziya", "yazilar",
+                                                                 "son yazi", "basliklar"):
+        anim = next((k for words, k in ANIM_WORDS if _has(t, *words)), None)
+        sty = next((k for words, k in STYLE_WORDS if _has(t, *words)), None)
+        if _has(t, "animasyon") and not anim:
+            anim = "pop"
+        targets = [s["yazilar"][-1]] if _has(t, "yaziyi", "yaziya", "son yazi") else s["yazilar"]
+        for y in targets:
+            if anim:
+                y["animasyon"] = anim
+            if sty:
+                y["stil"] = sty
+        if anim or sty:
+            parts = ([editor.ANIM_AD[anim]] if anim else []) + ([f"{sty} stili"] if sty else [])
+            done.append(f"{len(targets)} yazı: {', '.join(parts)}")
+
+    # ------------------------------------------------ kalite / çoklu dışa aktarma
+    if it["quality"]:
+        s["cikis"]["kalite"] = it["quality"]
+        done.append("dışa aktarma kalitesi: " + {"taslak": "taslak (hızlı, 720p)", "normal": "normal (1080p)",
+                                                  "yuksek": "yüksek (en iyi, 4K'ya kadar)"}[it["quality"]])
+    if it["multi"]:
+        action = "kaydet_hepsi"
+    return action
+
+
+def text_extras(t, y):
+    """Yeni eklenen yazıya animasyon / stil uygular."""
+    anim = next((k for words, k in ANIM_WORDS if _has(t, *words)), None)
+    sty = next((k for words, k in STYLE_WORDS if _has(t, *words)), None)
+    if anim:
+        y["animasyon"] = anim
+    if sty:
+        y["stil"] = sty
+    return anim, sty

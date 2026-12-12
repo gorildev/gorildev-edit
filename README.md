@@ -40,6 +40,8 @@ menüsüne **Gorildev Edit** kısayolu gelir. Python kurman gerekmez.
 | `2_Ham_Videolar` | Editlenecek ham videoların |
 | `3_Muzik` | Edit müziği. Kesimler bu müziğin ritmine oturur. |
 | `4_Ciktilar` | Bitmiş editler (yanında her editin plan dosyası da durur) |
+| `5_Gorseller` | Resimler, logolar (şeffaf PNG) ve yeşil ekran videoları |
+| `6_Ses_Efektleri` | Kendi ses efektlerin (mp3/wav). 25 hazır efekt zaten uygulamada var. |
 
 Dosyaları sürükleyip bırakabilir, **＋** ile ekleyebilir ya da **📂** ile klasörü açıp kopyalayabilirsin.
 
@@ -114,6 +116,14 @@ plan, siyah kenar ya da kırpma kullanılır. Renk, format, müzik, yazı, altya
 | Renk | "siyah beyaz yap", "sepya", "sinematik filtre", "daha parlak", "kontrastı artır", "netleştir", "filtreyi kaldır" |
 | Ses | "sesi kapat", "2. klibin sesini kapat", "sesi %150 yap", "gürültüyü azalt", "müzik ekle", "müziği kıs" |
 | Yazı | "başa 'Merhaba' yazısı ekle üstte sarı", "5. saniyede \"Gol!\" yaz", "sona 'Takip et' yaz", "yazıları sil" |
+| Akıllı kurgu | "boşlukları sil", "sessiz yerleri kes", "30 saniyelik özet çıkar", "en iyi anları seç", "müziğin ritmine göre kes" |
+| Ses efektleri | "5. saniyeye whoosh sesi ekle", "sona alkış sesi koy", "her geçişe swoosh", "başa boom", "ses efektlerini kaldır" |
+| Görüntü efekti | "3. saniyede sallanma efekti", "geçişlere ani zoom", "flaş efekti", "glitch", "videoyu film efektli yap", "rgb ayrışma" |
+| Kamera | "yavaşça yakınlaştır" (Ken Burns), "2. klipte sağa kaydır", "kamera hareketini kaldır" |
+| Yazı animasyonu | "başa 'Merhaba' yaz pop animasyonlu", "başa daktilo ile 'Selam' yazısı ekle", "yazıları neon yap", "yazılar soldan kayarak gelsin" |
+| Katman | "logo.png'yi sağ üste logo yap", "yesil_ekran.mp4'ü yeşil ekran olarak ekle", "b_roll'u sol alta küçük koy" |
+| Ses paketi | "sesi dengele", "konuşurken müziği kıs", "robot sesi yap", "sesi incelt / kalınlaştır", "telefon sesi", "eko ekle" |
+| Dışa aktarma | "yüksek kalite", "taslak kalite", "tüm formatlarda kaydet" (9:16 + 16:9 + 1:1 birden) |
 | Diğer | "altyazı ekle", "sona solma ekle", "geri al", "her şeyi sıfırla", "önizle", "kaydet" |
 
 Klip belirtmeden verilen zaman komutları: "ilk ..." ilk klibe, "son ..." son klibe, "10 ile 15 arası" seçili klibe
@@ -125,6 +135,19 @@ ekle, reels formatına getir ve sonuna takip et yazısı koy").
 Elle kesme: şeritten klibi seç, altındaki kaynak şeridine tıklayıp videoyu istediğin ana getir, sonra
 **⟦ Başlangıç = şu an**, **Bitiş = şu an ⟧** ya da **✂ Silme başı (A)** → **🗑 A'dan buraya kadar sil**. Yapılan her şey
 "Yapılanlar" listesinde görünür, ✕ ile tek tek geri alınır; ↶ / Ctrl+Z da çalışır.
+
+### Sağ panel sekmeleri (3.3)
+
+| Sekme | İçinde |
+|---|---|
+| ✂ Düzenle | 🧠 Akıllı kurgu düğmeleri, seçili klibin kesimi, hızı, 🎥 kamera hareketi, geçişi; görüntü, format, renk, solma |
+| 🔊 Ses | Ses/müzik seviyesi, dengeleme, müziği otomatik kısma, 🎙 ses değiştirici, 🔔 ses efekti kütüphanesi (▶ dinle, isme bas → oynatıcıdaki ana ekle), her geçişe otomatik ses, altyazı |
+| ✨ Efekt & Yazı | Görüntü efektleri (oynatıcıdaki an / her geçiş / tüm video), animasyonlu yazı ekleme, resim içinde resim, yeşil ekran, logo |
+| 💾 Dışa aktar | Kalite (taslak / normal / yüksek), birden fazla formatta kaydetme, 📁 projeler (adla kaydet, aç, sil), kısayollar |
+
+Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **Boşluk** oynat/durdur, **← →** 1 sn
+(Shift ile 5 sn), **I / O** başlangıç/bitiş, **A** silme başı, **B** A'dan buraya sil, **P** önizle, **Ctrl+S** kaydet,
+**Ctrl+Z / Ctrl+Y** geri/ileri al, **1–4** panel sekmeleri, **/** komut kutusu, **?** kısayol listesi.
 
 ## ⬆ Güncellemeler
 

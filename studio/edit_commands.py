@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import editor
+from . import editor, edit_extra
 from .local_ai import _norm, _has
 
 NUM = r"(\d+(?:[.,]\d+)?)"
@@ -100,7 +100,7 @@ def _stem_in(t, path):
     return any(v in t for v in variants)
 
 
-def parse(command, st, dur_of, music_files, videos=(), secili=0):
+def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), simdi=None):
     """Komutu duruma uygular. Dönüş: (yeni_durum, cevap, eylem) — eylem: None / 'onizle' / 'kaydet' / 'geri' / 'ileri'.
 
     dur_of(yol) -> klibin kaynak süresi. videos: projeye eklenebilecek videolar (veri klasörüne göre yol).
@@ -112,7 +112,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
     done = []
     action = None
 
-    if re.fullmatch(r"\s*(geri al|geri|undo)\s*[.!]*", t0):
+    if re.fullmatch(r"\s*(geri al|geri|undo)\s*[.!]*", t0) or (
+            re.search(r"(?:^|\s)geri al\s*[.!]*$", t0) and len(t0.split()) <= 5
+            and not _has(t0, "kesim", "kirp", "yazi", "hiz", "renk", "efekt", "filtre")):
         return s, "Son değişikliği geri aldım.", "geri"
     if re.fullmatch(r"\s*(ileri al|yinele|redo)\s*[.!]*", t0):
         return s, "Geri aldığımı tekrar uyguladım.", "ileri"
@@ -129,6 +131,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
     n = len(clips)
     refs, t = _clip_refs(scan, s, n)
     ref = refs[0] if refs else None
+    it = edit_extra.intents(t, bool(text_mode))
+    new_any = any(it[k] for k in it if k not in ("quality", "multi"))
+    sound_new = any(it[k] for k in ("sfx", "sfx_rm", "voice", "voice_rm", "norm", "duck", "gecis_sesi", "sil"))
     neg = _has(t, "kapat", "kaldir", "istemiyorum", "olmasin", "iptal", "geri al", "sifirla", "cikar", "sil")
     cut_words = ("sil", "kes", "cikar", "at ", "at.", "atla", "kaldir", "gitsin", "olmasin")
     is_cut = _has(t, *cut_words) or t.rstrip().endswith(" at")
@@ -139,7 +144,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
 
     # ------------------------------------------------ klip ekleme / çıkarma / sıralama
     add_verb = _has(t, "ekle", "koy", "birlestir", "ardina", "arkasina", "pesine", "getir", "yanina")
-    if add_verb and not text_mode:
+    if add_verb and not text_mode and not (it["layer"] or it["logo"] or it["sfx"] or it["vfx"] or it["gecis_sesi"]):
         pos = n
         g0 = clips[1]["gecis"] if n > 1 else "kesme"       # yeni klipler mevcut geçişi alsın
 
@@ -195,7 +200,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
             to = max(0, min(n - 1, to))
             clips.insert(to, clips.pop(ref))
             done.append(f"{ref + 1}. klip {to + 1}. sıraya taşındı")
-        elif is_cut and not has_time and not _has(t, "ses", "gecis", "hiz", "renk", "yazi", "muzik"):
+        elif is_cut and not has_time and not new_any and not _has(t, "ses", "gecis", "hiz", "renk", "yazi", "muzik"):
             for i in sorted(set(refs), reverse=True):
                 gone = clips.pop(i)
                 done.append(f"{i + 1}. klip ({Path(gone['yol']).name}) çıkarıldı")
@@ -212,6 +217,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
             if _has(t, *words):
                 kind = k
                 break
+        if it["vfx"] and _has(t, "efekt", "ani zoom", "punch", "zoom vurus", "vurus zoom", "hizli zoom", "beyaz flas",
+                              "flas ver", "flas at", "sallan") or it["sfx"] or it["gecis_sesi"]:   # "geçişlere zoom efekti" -> efekt
+            kind = None
         sec = re.search(NUM + r"\s*(?:sn|saniye)", t)
         if kind or sec:
             if len(refs) >= 2:                   # "2. ile 3. klip arası" -> 3. klibe giriş
@@ -231,7 +239,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
 
     # ------------------------------------------------ zaman: kırpma / silme (klibe göre)
     keep_words = ("kalsin", "birak", "tut", "sadece", "yalnizca", "sakla", "al ")
-    if not text_mode and n and not (done and not has_time):
+    if not text_mode and n and not (done and not has_time) and not new_any:
         m_first = re.search(r"(?:ilk|bastaki|bastan|basindan|basindaki|bastan itibaren)\s+" + TIME + r"\s*(?:sn|saniye|san)?", t)
         m_last = re.search(r"(?:son|sondaki|sondan|sonundaki|sonundan)\s+" + TIME + r"\s*(?:sn|saniye|san)?", t)
         rng = _range(t)
@@ -288,7 +296,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
         elif not done and m_until and is_cut and not rng:
             clips[sel]["kes"]["bas"] = _time(m_until[1])
             done.append(f"{pre}{_time(m_until[1]):g}. saniyeye kadarki kısım kesildi")
-        if _has(t, "kesimleri sifirla", "kirpmayi geri", "kirpmayi kaldir", "tamamini geri", "kesimleri kaldir"):
+        if _has(t, "kesimleri sifirla", "kirpmayi geri", "kirpmayi kaldir", "tamamini geri", "kesimleri kaldir", "kesimleri geri"):
             for i in (refs or range(n)):
                 clips[i]["kes"], clips[i]["silinenler"] = {"bas": 0.0, "son": 0.0}, []
             done.append("kesimler geri alındı")
@@ -299,7 +307,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
     # ------------------------------------------------ hız
     m = re.search(NUM + r"\s*(?:kat|x)\b", t) or re.search(r"\bx\s*" + NUM, t)
     m_pct = re.search(r"%\s*" + NUM, t)
-    if n and _has(t, "hiz", "hizlandir", "yavaslat", "agir cekim", "slow", "hizli", "yavas") and not _has(t, "kes", "tempo"):
+    if n and _has(t, "hiz", "hizlandir", "yavaslat", "agir cekim", "slow", "hizli", "yavas") and not _has(t, "kes", "tempo") \
+            and not (it["vfx"] or it["kb"] or it["quality"] or it["beat"] or it["ozet"]):
         for i in targets:
             c = clips[i]
             if _has(t, "normal hiz", "hizi sifirla", "hizi normal", "normal hizda"):
@@ -370,7 +379,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
         done.append("ekranı dolduracak şekilde kırpıldı")
 
     # ------------------------------------------------ yakınlaştır / sabitle
-    if _has(t, "yakinlastir", "zoom yap", "zoom ekle", "yakin cek"):
+    if it["kb"] or "zoom_vurus" in it["vfx"]:
+        pass
+    elif _has(t, "yakinlastir", "zoom yap", "zoom ekle", "yakin cek"):
         zp = re.search(r"%\s*" + NUM, t) or re.search(NUM + r"\s*(?:kat|x)", t)
         if zp:
             v = _num(zp[1])
@@ -398,6 +409,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
         if _has(t, *words):
             filt = key
             break
+    if filt == "siyah_beyaz" and "siyah_beyaz" in it["vfx"]:
+        filt = None
     if filt and not (neg and _has(t, "filtre")):
         r["filtre"] = filt
         done.append(f"filtre: {filt.replace('_', ' ')}")
@@ -437,7 +450,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
 
     # ------------------------------------------------ ses
     a = s["ses"]
-    if _has(t, "ses", "sesi", "sesini", "sessiz", "volume") and not _has(t, "muzik", "muzig", "sarki", "altyazi", "seslendir"):
+    if _has(t, "ses", "sesi", "sesini", "sessiz", "volume") and not _has(t, "muzik", "muzig", "sarki", "altyazi", "seslendir") \
+            and not sound_new and not it["layer"]:
         pct = re.search(r"%\s*" + NUM, t) or re.search(NUM + r"\s*%", t)
         mute = _has(t, "sesi kapat", "sesini kapat", "sessiz", "sesi sil", "sesini sil", "sesi kaldir", "sesini kaldir",
                     "sesi kes", "sesini kes", "sesi at", "sesini at", "sesi olmasin", "sessize")
@@ -466,7 +480,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
         done.append("gürültü azaltma " + ("açık" if a["gurultu_azalt"] else "kapalı"))
 
     # ------------------------------------------------ müzik
-    if _has(t, "muzik", "muzig", "sarki", "fon muzigi"):
+    if _has(t, "muzik", "muzig", "sarki", "fon muzigi") and not (it["beat"] or it["duck"] or it["sfx"]):
         mu = s["muzik"]
         if _has(t, "kaldir", "sil", "istemiyorum", "olmasin", "cikar", "kapat"):
             mu["dosya"] = ""
@@ -521,6 +535,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
             y["boyut"] = 120
         elif _has(t, "kucuk"):
             y["boyut"] = 55
+        edit_extra.text_extras(t, y)
         s["yazilar"].append(y)
         when = f"{y['bas']:g}–{y['son']:g} sn" if y["son"] else ("baştan sona" if not y["bas"] else f"{y['bas']:g}. sn'den sona")
         done.append(f'yazı eklendi: "{y["metin"]}" ({when})')
@@ -530,7 +545,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
 
     # ------------------------------------------------ solma
     if _has(t, "solma", "fade", "kararak", "yavasca acil", "yavasca bit", "kararsin", "kararma", "acilis efekti") \
-            and not _has(t, "gecis", "arasina", "aralarina", "klipler arasi"):
+            and not _has(t, "gecis", "arasina", "aralarina", "klipler arasi") and not text_mode and not new_any:
         sec = re.search(NUM + r"\s*(?:sn|saniye)", t)
         v = _num(sec[1]) if sec else 1.0
         if neg and not _has(t, "ekle"):
@@ -566,8 +581,14 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
             c["dil"] = "tr"
         done.append("altyazı " + ("açık" if c["aktif"] else "kapalı"))
 
+    # ------------------------------------------------ 3.3: akıllı kurgu, efektler, katmanlar...
+    extra_action = edit_extra.apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, simdi,
+                                    bool(text_mode), done)
+
     # ------------------------------------------------ eylem
-    if _has(t, "kaydet", "disa aktar", "export", "bitir", "render", "videoyu olustur", "indir", "cikti al", "tamamla", "son halini"):
+    if extra_action:
+        action = extra_action
+    elif _has(t, "kaydet", "disa aktar", "export", "bitir", "render", "videoyu olustur", "indir", "cikti al", "tamamla", "son halini"):
         action = "kaydet"
     elif _has(t, "onizle", "onizleme", "goster", "bakayim", "nasil oldu"):
         action = "onizle"
@@ -576,6 +597,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
         reply = "Tamam: " + ", ".join(done) + "."
     elif action == "kaydet":
         reply = "Videoyu kaydediyorum."
+    elif action == "kaydet_hepsi":
+        reply = "Videoyu 9:16, 16:9 ve 1:1 formatlarında kaydediyorum."
     elif action == "onizle":
         reply = "Önizleme hazırlanıyor."
     else:
@@ -588,5 +611,11 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0):
                  "• \"başa 'Merhaba' yazısı ekle\", \"altyazı ekle\", \"sona solma ekle\"\n"
                  "• Birden fazla video: \"b_roll'u sona ekle\", \"tüm videoları birleştir\", \"2. klibi sil\",\n"
                  "  \"1. ve 3. klibin yerini değiştir\", \"klipler arasına fade geçiş koy\", \"2. klibi 2 kat hızlandır\"\n"
-                 "• \"önizle\", \"kaydet\"")
+                 "• Akıllı kurgu: \"boşlukları sil\", \"30 saniyelik özet çıkar\", \"müziğin ritmine göre kes\"\n"
+                 "• Ses efektleri: \"3. saniyeye boom ekle\", \"her geçişe whoosh koy\", \"5 ile 7 arasına bip koy\",\n"
+                 "  \"sesimi robot yap\", \"sesi dengele\", \"konuşunca müziği kıs\" (liste: \"hangi ses efektleri var\")\n"
+                 "• Efektler: \"4. saniyede glitch\", \"geçişlere zoom efekti\", \"eski film efekti\", \"yavaş yakınlaş\"\n"
+                 "• Katman: \"yeşil ekran ekle\", \"b_roll'u sağ üst köşeye koy\", \"logo ekle\"\n"
+                 "• Yazı: \"başa daktilo ile 'Merhaba' yazısı\", \"yazıları neon yap\"\n"
+                 "• \"önizle\", \"kaydet\", \"yüksek kalitede kaydet\", \"tüm formatlarda kaydet\"")
     return s, reply, action

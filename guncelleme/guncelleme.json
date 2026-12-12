@@ -1,9 +1,9 @@
 {
- "surum": "3.2.1",
- "dosya": "guncelleme-3.2.1.zip",
- "sha256": "34638dc4c72f83f56f3e1126423f0fb33709b84f2b7e149b571036a74390d070",
- "boyut": 105671,
+ "surum": "3.3.0",
+ "dosya": "guncelleme-3.3.0.zip",
+ "sha256": "a82ca0f10a7121f7601b2e599be965c43290253fa3b5c856b5d798498352ee18",
+ "boyut": 139202,
  "en_az_kurulum": "3.2.0",
- "notlar": "Sürüm 3.2.1\n• Yenilenen arayüz: daha modern renkler, yumuşak köşeler, simgeli klasör menüsü.\n• Ayarlarda kaydırıcılar dolarak, açma/kapama seçenekleri anahtar olarak görünür.\n• Asistan sohbeti daha okunaklı; komut kutusu büyüdü.\n• Seçili klipler ve videolar daha belirgin.",
- "tarih": "2026-12-11"
+ "notlar": "Sürüm 3.3.0: büyük güncelleme\n🔔 SES EFEKTLERİ\n• 25 hazır ses efekti: whoosh, swoosh, riser, boom, pop, ding, zil, bildirim, alkış, kamera, daktilo, coin, lazer, yanlış/doğru cevap, kalp atışı, boing, glitch, plak cızırtısı...\n• Dinleyip tek tıkla oynatıcıdaki ana ekle; \"her geçişe whoosh\" gibi otomatik geçiş sesleri.\n• Kendi efektlerin için yeni \"Ses efektleri\" klasörü.\n🧠 AKILLI KURGU\n• Boşlukları sil: konuşmadaki sessiz yerleri otomatik keser.\n• Özet çıkar: en hareketli / en sesli anlardan istediğin sürede kısa video.\n• Ritme göre kes: kesimleri müziğin vuruşlarına oturtur.\n✨ EFEKT VE YAZI PAKETİ\n• 10 görüntü efekti: sallanma, ani zoom, flaş, glitch, RGB, bulanık, film, parlama, negatif, S/B (an, geçiş ya da tüm video).\n• Kamera hareketi (Ken Burns): yakınlaş, uzaklaş, sağa/sola kaydır.\n• Animasyonlu yazılar: pop, daktilo, kayarak, zıplayan, solarak; konturlu, kutulu, gölgeli, neon stiller.\n• Resim içinde resim, yeşil ekran ve logo / filigran (yeni \"Görseller & logo\" klasörü).\n🔊 SES PAKETİ\n• Ses dengeleme (sosyal medya seviyesi), konuşurken müziği otomatik kısma.\n• Ses değiştirici: ince, sincap, kalın, canavar, robot, eko, yankı, radyo, telefon, titrek.\n💾 PROJE VE DIŞA AKTARMA\n• Projeleri adla kaydet, sonra aç.\n• Tek tıkla birden fazla formatta kaydet (9:16, 16:9, 1:1, 4:5).\n• Kalite seçimi: taslak / normal / yüksek (4K'ya kadar).\n• Klavye kısayolları ve sekmeli yeni sağ panel.\n\nSürüm 3.2.1\n• Yenilenen arayüz: daha modern renkler, yumuşak köşeler, simgeli klasör menüsü.\n• Ayarlarda kaydırıcılar dolarak, açma/kapama seçenekleri anahtar olarak görünür.\n• Asistan sohbeti daha okunaklı; komut kutusu büyüdü.\n• Seçili klipler ve videolar daha belirgin.",
+ "tarih": "2026-12-12"
 }

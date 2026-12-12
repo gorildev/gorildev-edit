@@ -137,27 +137,58 @@ Alanlar:
 - yazilar: ekrandaki yazılar. bas/son ÇIKTI videosunun zamanında saniye (son 0 = sona kadar), konum ust/orta/alt, boyut 20–220 (80 normal), renk (beyaz, sari, kirmizi, yesil, mavi için #2E9BFF, turuncu, pembe, mor ya da #RRGGBB).
 - solma.giris / solma.cikis: videonun başında/sonunda siyaha solma, saniye.
 - altyazi: konuşmadan otomatik altyazı (aktif, mod kelime/grup/cumle, konum, boyut, renk, vurgu, buyuk_harf, dil).
+- klip.hareket: Ken Burns kamera hareketi: yok, yaklas (yavaş yakınlaşma), uzaklas, sola, saga.
+- yazilar[].animasyon: yok, pop (büyüyerek), kay_sol, kay_sag, kay_asagi, daktilo, solarak (belirip kaybolarak), zipla.
+  yazilar[].stil: kontur, kutu (arkası koyu kutu), golge, neon.
+- efektler: ÇIKTI zamanında görüntü efektleri [{ad, bas, son, guc}]. ad: sallanma, zoom_vurus (ani zoom), flas, glitch,
+  rgb, bulanik, siyah_beyaz, negatif, film (eski film), parlama. son 0 ise: sallanma/zoom_vurus/flas/glitch kısa süre
+  (0.3–1 sn), diğerleri videonun sonuna kadar sürer. guc 0.2–3 (1 normal). "Geçişlere efekt" denirse her klibin
+  başlangıcına (yerleşim) koy.
+- katmanlar: resim içinde resim / yeşil ekran [{yol, bas, son, konum, boyut, yesil_ekran, opaklik, sessiz}].
+  yol: aşağıdaki görseller ya da videolar listesinden. konum: sag_ust, sol_ust, sag_alt, sol_alt, orta, tam (tam ekran).
+  boyut: ekran genişliğinin yüzdesi (10–100). yesil_ekran true ise yeşil arka plan silinir (genelde konum tam).
+- logo: {dosya (görseller listesinden, "" = yok), konum, boyut (genişlik yüzdesi 4–60), opaklik 0.1–1}.
+- sesefektler: ÇIKTI zamanında ses efektleri [{ad, zaman, seviye (1 normal), sure (0 = efektin tamamı; bip için
+  sansür süresi)}]. ad: aşağıdaki yerleşik efekt anahtarlarından biri ya da kullanıcının ses efekti dosyasının yolu.
+- gecis_sesi: her klip geçişinde otomatik çalacak efekt anahtarı ("" = yok), ör. "whoosh".
+- ses.efekt: konuşmaya ses efekti: yok, ince, sincap, kalin, canavar, robot, eko, yanki, radyo, telefon, titrek.
+  ses.normalle: ses seviyesini dengeler (sosyal medya standardı). ses.ducking: konuşma olunca müziği otomatik kısar.
+- cikis.kalite: taslak (hızlı, 720p), normal (1080p), yuksek (en iyi, kaynak 4K ise 4K).
 
 Kurallar: Sadece istenen şeyi değiştir, gerisini olduğu gibi koru. Göreli komutlarda ("ilk 3 saniyeyi sil") mevcut kırpmayı
-hesaba kat. eylem: kullanıcı kaydetmek/dışa aktarmak/bitirmek istiyorsa "kaydet", sonucu görmek istiyorsa "onizle", son
-değişikliği geri almak istiyorsa "geri", yoksa "yok". Cevabı kısa, samimi Türkçe ver ve ne yaptığını söyle.
+hesaba kat. eylem: kullanıcı kaydetmek/dışa aktarmak/bitirmek istiyorsa "kaydet", birden fazla formatta (dikey + yatay +
+kare) kaydetmek istiyorsa "kaydet_hepsi", sonucu görmek istiyorsa "onizle", son değişikliği geri almak istiyorsa "geri",
+yoksa "yok". Kullanıcı zaman söylemeden efekt / ses efekti eklerse oynatıcının o anki konumunu kullan. Cevabı kısa, samimi Türkçe ver ve ne yaptığını söyle.
 Yapamayacağın bir şey istenirse (ör. nesne silme) bunu nazikçe söyle ve en yakın seçeneği öner."""
 
 
-def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of):
+def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of, gorseller=(), simdi=None):
     """Video Düzenle komutu. Dönüş: (yeni_durum, cevap, eylem, kaynak)."""
-    from . import editor
+    from . import editor, sfx
     from .edit_commands import parse
+    from .edit_extra import intents
+    from .local_ai import _norm
+
+    def local(note=""):
+        new, reply, action = parse(command, state, dur_of, music_files, videos, secili, gorseller, simdi)
+        return editor.normalize(new), reply + note, action, "yerel"
     if not available():
-        new, reply, action = parse(command, state, dur_of, music_files, videos, secili)
-        return editor.normalize(new), reply, action, "yerel"
+        return local()
+    it = intents(_norm(command), False)
+    if it["sil"] or it["ozet"] or it["beat"]:          # ses/hareket analizi gerekir: yerelde hesaplanır
+        return local()
     schema = {"type": "object", "properties": {
         "durum": editor.json_schema(), "cevap": {"type": "string"},
-        "eylem": {"type": "string", "enum": ["yok", "onizle", "kaydet", "geri"]}},
+        "eylem": {"type": "string", "enum": ["yok", "onizle", "kaydet", "kaydet_hepsi", "geri"]}},
         "required": ["durum", "cevap", "eylem"], "additionalProperties": False}
+    user_sfx = [_rel_str(f) for f in sfx.user_files()]
     text = (f"Projedeki klipler (sırayla): {json.dumps(clip_info, ensure_ascii=False)}\n"
             f"Arayüzde seçili klip: {secili + 1}. klip\n"
+            f"Oynatıcının şu anki konumu (çıktı zamanı): {simdi if simdi is not None else 0:.2f} sn\n"
             f"Kullanılabilir videolar (yol: süre sn): {json.dumps({v: round(dur_of(v), 2) for v in videos}, ensure_ascii=False)}\n"
+            f"Görseller (logo / katman için): {json.dumps(list(gorseller), ensure_ascii=False)}\n"
+            f"Yerleşik ses efektleri (anahtar: ad): {json.dumps({k: v[0] for k, v in sfx.EFEKTLER.items()}, ensure_ascii=False)}\n"
+            f"Kullanıcının ses efekti dosyaları: {json.dumps(user_sfx, ensure_ascii=False)}\n"
             f"Müzik dosyaları: {json.dumps([str(f) for f in music_files], ensure_ascii=False)}\n"
             f"Mevcut durum:\n{json.dumps(state, ensure_ascii=False)}\n\n"
             f"Kullanıcının komutu: \"{command}\"\n\nKomutu uygula ve güncel durumun tamamını döndür.")
@@ -167,8 +198,22 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
         new = editor.normalize(out["durum"])
         allowed = set(videos) | {c["yol"] for c in state["klipler"]}
         new["klipler"] = [c for c in new["klipler"] if c["yol"] in allowed]
+        layer_ok = allowed | set(gorseller) | {k["yol"] for k in state["katmanlar"]}
+        new["katmanlar"] = [k for k in new["katmanlar"] if k["yol"] in layer_ok]
+        if new["logo"]["dosya"] and new["logo"]["dosya"] not in set(gorseller) | {state["logo"]["dosya"]}:
+            new["logo"]["dosya"] = state["logo"]["dosya"]
+        sfx_ok = set(sfx.EFEKTLER) | set(user_sfx)
+        new["sesefektler"] = [e for e in new["sesefektler"] if e["ad"] in sfx_ok]
+        if new["gecis_sesi"] not in sfx_ok:
+            new["gecis_sesi"] = ""
         return new, out["cevap"], act, "claude"
     except Exception as e:
-        new, reply, action = parse(command, state, dur_of, music_files, videos, secili)
-        return (editor.normalize(new), f"{reply}\n(Claude'a ulaşılamadı, yerel asistan kullanıldı: {str(e)[:120]})",
-                action, "yerel")
+        return local(f"\n(Claude'a ulaşılamadı, yerel asistan kullanıldı: {str(e)[:120]})")
+
+
+def _rel_str(p):
+    from .config import DATA
+    try:
+        return str(p.relative_to(DATA)).replace("\\", "/")
+    except ValueError:
+        return str(p)

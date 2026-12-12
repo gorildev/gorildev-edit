@@ -1,3 +1,26 @@
+Sürüm 3.3.0: büyük güncelleme
+🔔 SES EFEKTLERİ
+• 25 hazır ses efekti: whoosh, swoosh, riser, boom, pop, ding, zil, bildirim, alkış, kamera, daktilo, coin, lazer, yanlış/doğru cevap, kalp atışı, boing, glitch, plak cızırtısı...
+• Dinleyip tek tıkla oynatıcıdaki ana ekle; "her geçişe whoosh" gibi otomatik geçiş sesleri.
+• Kendi efektlerin için yeni "Ses efektleri" klasörü.
+🧠 AKILLI KURGU
+• Boşlukları sil: konuşmadaki sessiz yerleri otomatik keser.
+• Özet çıkar: en hareketli / en sesli anlardan istediğin sürede kısa video.
+• Ritme göre kes: kesimleri müziğin vuruşlarına oturtur.
+✨ EFEKT VE YAZI PAKETİ
+• 10 görüntü efekti: sallanma, ani zoom, flaş, glitch, RGB, bulanık, film, parlama, negatif, S/B (an, geçiş ya da tüm video).
+• Kamera hareketi (Ken Burns): yakınlaş, uzaklaş, sağa/sola kaydır.
+• Animasyonlu yazılar: pop, daktilo, kayarak, zıplayan, solarak; konturlu, kutulu, gölgeli, neon stiller.
+• Resim içinde resim, yeşil ekran ve logo / filigran (yeni "Görseller & logo" klasörü).
+🔊 SES PAKETİ
+• Ses dengeleme (sosyal medya seviyesi), konuşurken müziği otomatik kısma.
+• Ses değiştirici: ince, sincap, kalın, canavar, robot, eko, yankı, radyo, telefon, titrek.
+💾 PROJE VE DIŞA AKTARMA
+• Projeleri adla kaydet, sonra aç.
+• Tek tıkla birden fazla formatta kaydet (9:16, 16:9, 1:1, 4:5).
+• Kalite seçimi: taslak / normal / yüksek (4K'ya kadar).
+• Klavye kısayolları ve sekmeli yeni sağ panel.
+
 Sürüm 3.2.1
 • Yenilenen arayüz: daha modern renkler, yumuşak köşeler, simgeli klasör menüsü.
 • Ayarlarda kaydırıcılar dolarak, açma/kapama seçenekleri anahtar olarak görünür.

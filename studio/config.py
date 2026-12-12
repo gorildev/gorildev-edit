@@ -36,12 +36,16 @@ FOLDERS = {
     "ham": WORK / "2_Ham_Videolar",
     "muzik": WORK / "3_Muzik",
     "cikti": WORK / "4_Ciktilar",
+    "gorsel": WORK / "5_Gorseller",
+    "sfx": WORK / "6_Ses_Efektleri",
 }
 FOLDER_LABELS = {
     "ref": "Referanslar (seçili stil)",
     "ham": "Ham videolarım",
     "muzik": "Müzik",
     "cikti": "Çıktılar",
+    "gorsel": "Görseller & logo",
+    "sfx": "Ses efektleri",
 }
 STYLES_DIR = DATA / "stiller"
 # Önbellek (altyazı modeli dahil, ~0.5 GB) kurulu sürümde AppData'da tutulur, Belgeler'i şişirmez.
@@ -54,6 +58,7 @@ SETTINGS_FILE = DATA / "ayarlar.json"
 
 VIDEO_EXT = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mts", ".3gp"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac"}
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"}
 
 MODEL = "claude-opus-5-5"
 
@@ -90,7 +95,8 @@ def _media_in(folder, exts):
 
 
 def list_media(key):
-    return _media_in(FOLDERS[key], AUDIO_EXT if key == "muzik" else VIDEO_EXT)
+    exts = {"muzik": AUDIO_EXT, "sfx": AUDIO_EXT, "gorsel": IMAGE_EXT | VIDEO_EXT}.get(key, VIDEO_EXT)
+    return _media_in(FOLDERS[key], exts)
 
 
 def list_videos(folder):
