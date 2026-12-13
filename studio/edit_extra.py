@@ -120,6 +120,8 @@ def intents(t, text_mode):
     keys = sfx.find(t)
     if text_mode and not _has(t, "sesi", "ses efekt", "sesli"):      # yazı komutunda "pop", "daktilo" animasyondur
         keys = []
+    if not _has(t, "ses", "efekt", "sfx"):                          # "telefon için", "saat 5", "dramatik renk" ses değil
+        keys = [k for k in keys if k not in sfx.SESLI_GEREKIR]
     sfx_ctx = _has(t, "ses", "efekt", "ekle", "koy", "cal", "olsun", "patlat", "gelsin", "duyulsun", "gecis", "basa",
                    "sona", "basta", "sonda") or _at(t) is not None or _range(t) is not None or len(t.split()) <= 2
     if "bip" in keys and _has(t, "sansur") and not _has(t, "bip", "ses"):
@@ -143,6 +145,8 @@ def intents(t, text_mode):
         voice = None
     if voice == "telefon" and _has(t, "telefon icin", "telefona", "telefonda"):
         voice = None
+    if voice and not _has(t, "ses efekt", "efekti", "sesi ekle", "sesi koy"):
+        keys = [k for k in keys if k not in ("robot", "telefon")]       # "sesimi robot yap": ses değiştirici
     rampa = None
     if _has(t, "rampa", "velocity", "gittikce hizlan", "gittikce yavasla", "hizlanarak", "yavaslayarak", "giderek hizlan",
             "giderek yavasla", "hizli agir hizli", "agir hizli agir", "yavas hizli yavas", "hizlanip yavasla",
@@ -280,6 +284,45 @@ def _censor_count(t):
     return max(1, min(4, n))
 
 
+_ISIM_KOK = sorted({"yuz", "urun", "plaka", "logo", "marka", "telefon", "ekran", "kart", "etiket", "tabela", "kalem",
+                    "sigara", "bicak", "silah", "para", "kimlik", "belge", "kagit", "adres", "isim", "numara", "dovme",
+                    "paket", "kavanoz", "bardak", "sprey", "kutu", "sise", "cocuk", "kafa", "el", "ag", "goz"},
+                   key=len, reverse=True)
+
+
+def _censor_names(raw, k):
+    """"adamın elindeki lastik parlatıcı ve fırçaya sansür koy" → ["adamın elindeki lastik parlatıcı", "fırça"]."""
+    low = (raw or "").lower().replace("İ", "i").replace("I", "ı")
+    m = re.search(r"(sans[uü]r\w*|bulan[iı]k\w*|pikselle\w*|gizle\w*|kapat\w*|karala\w*|mozaik\w*|siyah bant\w*|"
+                  r"bant\w*|maskele\w*|ört\w*|sakla\w*)", low)
+    head = low[:m.start()] if m else low
+    head = re.sub(r"[\d.,]+\s*(?:\.?\s*(?:sn|saniye\w*))?\s*(?:ve|ile|-|ila)\s*[\d.,]+\s*\S*", " ", head)
+    head = re.sub(r"\d+[.,]?\d*\s*\.?\s*(sn|saniye)\w*", " ", head)
+    parts = [p.strip(" .,;:-") for p in re.split(r"\s+ve\s+|,", head)]
+    out = []
+    for p in parts:
+        q = " " + p + " "
+        for w in ("videodaki", "videoda", "video boyunca", "boyunca", "tüm videoda", "tüm video", "bütün video",
+                  "baştan sona", "her yerde", "sürekli", "lütfen", "bütün", "tüm"):
+            q = q.replace(" " + w + " ", " ")
+        q = re.sub(r"\s+", " ", q).strip(" .,;:-")
+        # yönelme / belirtme ekini at: "fırçasına" → "fırçası", "plakaya" → "plaka"
+        q = re.sub(r"\b(aras[ıi]\w*|saniye\w*|sn)\b", " ", q)
+        q = re.sub(r"\s+", " ", q).strip()
+        last = q.split()[-1] if q else ""
+        stem = next((k for k in _ISIM_KOK if _norm(last).startswith(k) and len(_norm(last)) - len(k) <= 4), None)
+        if stem:                                                       # "ürüne" → "ürün", "yüzünü" → "yüz"
+            q = q[:len(q) - len(last)] + last[:len(stem)]
+        elif len(q) > 4:
+            q = re.sub(r"(s[ıiuü])n([ae]|[ıiuü])$", r"\1", q)          # fırçasına / fırçasını → fırçası
+            q = re.sub(r"([aeıioöuü])y([ae]|[ıiuü])$", r"\1", q)        # şişeye / plakayı → şişe, plaka
+        if q:
+            out.append(q[:50])
+    if len(out) != k:
+        out = (out + [""] * k)[:k]
+    return [o or f"nesne {i + 1}" for i, o in enumerate(out)]
+
+
 def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, simdi, text_mode, done):
     """Yeni niyetleri durumda uygular. Dönüş: eylem (None / 'kaydet_hepsi')."""
     from . import smart
@@ -333,6 +376,7 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
             if new:
                 s.update(new)
                 s["muzik"]["dosya"] = mval or str(mf)
+                s["ses"]["ducking"] = True                    # konuşmada müzik kısılsın
                 done.append(f"müziğin ritmine göre {cnt} kesimlik montaj yapıldı ({bpm} BPM, {muzik.name(s['muzik']['dosya'])})")
             else:
                 done.append("müzikte belirgin bir ritim bulamadım")
@@ -541,6 +585,7 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
     # ------------------------------------------------ müzik kütüphanesi
     if it["muzik_lib"] and not it["beat"] and not it["sablon"] and not neg:
         s["muzik"]["dosya"] = muzik.PREFIX + it["muzik_lib"]
+        s["ses"]["ducking"] = True                    # konuşmada müzik kısılsın
         if s["muzik"]["seviye"] == editor.DEFAULT["muzik"]["seviye"] and s["klipler"]:
             s["muzik"]["seviye"] = 0.4
         done.append(f"müzik: {muzik.name(s['muzik']['dosya'])} (hazır kütüphaneden)")
@@ -655,14 +700,19 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
         k = it["sansur_n"]
         w = 0.3 if k == 1 else 0.22
         xs = [0.35] if k == 1 else [0.08 + i * (0.84 - w) / (k - 1) for i in range(k)]
-        for x in xs:
+        an = round(min(e0, b0 + min(1.0, (e0 - b0) / 4)), 2)       # ilk karede nesne henüz görünmeyebilir
+        for x, nm in zip(xs, _censor_names(raw, k)):
             s["sansurler"].append({"bas": b0, "son": e0, "x": round(x, 3), "y": 0.32, "w": w, "h": 0.22,
-                                   "tip": it["sansur"], "takip": True, "an": b0})
+                                   "tip": it["sansur"], "takip": True, "an": an, "oto": True, "ad": nm})
         ad = editor.SANSUR_AD[it["sansur"]].lower()
         sure = "tüm video boyunca" if b0 == 0 and e0 >= total - 0.05 else f"{b0:g}–{e0:g} sn"
-        done.append(f"{str(k) + ' ' if k > 1 else ''}{ad} sansür kutusu eklendi ({sure}). Nesnenin videoda nerede "
-                    f"olduğunu kendim bulamıyorum: ⚡ Canlı önizlemede {'her kutuyu kendi nesnesinin' if k > 1 else 'kutuyu nesnenin'} "
-                    f"üstüne sürükle (köşesinden boyutlandır). Sonra kutu nesneyi kendisi takip eder")
+        from . import ai as _ai
+        nasil = ("kareye bakıp nesneleri kendim bulacağım" if _ai.available() else
+                 "nesneleri videodaki hareketten tahmin edip yerleştireceğim")
+        done.append(f"{str(k) + ' ' if k > 1 else ''}{ad} sansür kutusu eklendi ({sure}): "
+                    f"{', '.join(x['ad'] for x in s['sansurler'][-k:])}. Kutuları {nasil}, sonra nesneyi video boyunca "
+                    f"takip edecekler. Yanlış yere oturursa ⚡ Canlı önizlemede ✏ Kutu çiz ile nesnenin etrafına çiz "
+                    f"ya da kutuyu sürükle")
 
     # ------------------------------------------------ ses netliği, renk, kadraj
     if it["netlik"]:

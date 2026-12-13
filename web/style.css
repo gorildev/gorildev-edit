@@ -637,5 +637,25 @@ input,textarea{-webkit-user-select:text;user-select:text}
 .ctxmenu button:disabled{opacity:.4;cursor:default}
 .ctxmenu kbd{color:var(--muted);font-size:11px;font-family:inherit}
 .lv-cs.trk{outline-color:#3ad29f}
-.lv-iznote{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:11px;color:#fff;background:#000a;padding:3px 9px;border-radius:10px;pointer-events:none;white-space:nowrap}
+.lv-iznote{position:absolute;left:50%;top:34px;transform:translateX(-50%);font-size:11px;color:#fff;background:#000a;padding:3px 9px;border-radius:10px;pointer-events:none;white-space:nowrap}
 button.on[data-cstakip]{background:#3ad29f26;border-color:#3ad29f}
+
+/* ===== 3.6: işlemleri durdur ===== */
+.jobbar .x{padding:2px 8px;line-height:1.2}
+.reset-box{border:1px solid #ff5a6a33}
+.jobbar .jobtext{margin-bottom:6px}
+.lv-mv{pointer-events:auto;cursor:grab;touch-action:none;z-index:2}
+.lv-mv:hover{outline:1px dashed #ffffff90;outline-offset:3px}
+.lv-mv.mv-on{cursor:grabbing;outline:2px solid #6aa8ff;outline-offset:3px}
+.lv-mvnote{position:absolute;left:50%;top:6px;transform:translateX(-50%);font-size:11px;background:#000a;color:#fff;padding:3px 9px;border-radius:10px;pointer-events:none;white-space:nowrap;opacity:.8}
+.lv-ov.drawing{cursor:crosshair}
+.lv-ov.drawing .lv-it{pointer-events:none}
+.lv-rect{position:absolute;border:2px solid #ffd34a;background:#ffd34a22;box-shadow:0 0 0 9999px #0006;pointer-events:none}
+.lv-drawnote{position:absolute;left:50%;top:6px;transform:translateX(-50%);font-size:12px;background:#ffd34aee;color:#111;font-weight:700;padding:4px 10px;border-radius:10px;pointer-events:none;white-space:nowrap;z-index:3}
+.lv-cs-ad{position:absolute;left:0;top:-18px;font-size:10px;font-weight:700;background:#ff5a7a;color:#fff;padding:1px 6px;border-radius:6px;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.lv-cs.trk .lv-cs-ad{background:#3ad29f;color:#062}
+.lv-cs.oto{outline-color:#ffd34a;outline-style:dotted}
+.lv-cs.oto .lv-cs-ad{background:#ffd34a;color:#111}
+.lv-cs.sel{outline:3px solid #ffd34a}
+#lvDraw.on{background:#ffd34a;color:#111}
+.lv-ov.drawing .lv-mvnote{display:none}

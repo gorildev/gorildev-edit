@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import subprocess
+import threading
 import sys
 
 import numpy as np
@@ -65,10 +66,56 @@ def filter_script_option():
     return _SCRIPT_OPT
 
 
+# ---- işlemleri durdurma: çalışan ffmpeg süreçleri ve o anki işin iptal bayrağı
+_PROCS = set()
+_PROCS_LOCK = threading.Lock()
+current = threading.local()            # current.job: bu iş parçacığının işi (app.start_job doldurur)
+
+
+class Iptal(RuntimeError):
+    pass
+
+
+def check_cancel():
+    job = getattr(current, "job", None)
+    if job is not None and job.get("iptal"):
+        raise Iptal("İşlem durduruldu.")
+
+
+def popen(cmd, **kw):
+    """İzlenen Popen: kill_all() ile durdurulabilir."""
+    check_cancel()
+    p = subprocess.Popen(cmd, creationflags=_NOWIN, **kw)
+    with _PROCS_LOCK:
+        _PROCS.add(p)
+    return p
+
+
+def forget(p):
+    with _PROCS_LOCK:
+        _PROCS.discard(p)
+
+
+def kill_all():
+    with _PROCS_LOCK:
+        procs = list(_PROCS)
+    for p in procs:
+        try:
+            p.kill()
+        except Exception:
+            pass
+    return len(procs)
+
+
 def run(args, capture_stdout=False):
     cmd = [ffmpeg_bin(), "-hide_banner", "-nostdin", "-y", *[str(a) for a in args]]
-    r = subprocess.run(cmd, stdout=subprocess.PIPE if capture_stdout else subprocess.DEVNULL,
-                       stderr=subprocess.PIPE, creationflags=_NOWIN)
+    p = popen(cmd, stdout=subprocess.PIPE if capture_stdout else subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        out, err_b = p.communicate()
+    finally:
+        forget(p)
+    check_cancel()
+    r = subprocess.CompletedProcess(cmd, p.returncode, out, err_b)
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace")[-2500:]
         raise RuntimeError(f"FFmpeg hatası:\n{err}")

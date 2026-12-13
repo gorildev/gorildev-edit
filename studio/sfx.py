@@ -322,6 +322,187 @@ def davul():
     return np.tanh(y * 1.4)
 
 
+# ------------------------------------------------------------------ 3.6 ek efektler
+def sihir(d=1.6):
+    """Parıltı / büyü: rastgele yüksek çanlar + yumuşak hava."""
+    n = int(d * SR)
+    y = np.zeros(n)
+    rng = np.random.default_rng(31)
+    for i in range(22):
+        at = (i / 22) ** 1.3 * d * 0.75
+        f = 1800 + rng.uniform(0, 2600) + i * 60
+        _place(y, 0.22 * _tone([f, f * 2.01], 0.5, 0.12), at)
+    air = _fft_band(_noise(d, 32), 4000, 12000) * _bump(n, 0.35, 0.8) * 0.12
+    return y + air
+
+
+def braam(d=2.6):
+    """Sinema 'BRAAM': kalın detune bas + pirinç."""
+    t = _t(d)
+    x = np.zeros_like(t)
+    for f in (55, 55.6, 82.4, 110, 110.8, 164.8):
+        for k in range(1, 14):
+            x += np.sin(2 * np.pi * f * k * t + k) / k * (0.85 ** k)
+    env = np.clip(t / 0.04, 0, 1) * np.exp(-t / 1.2)
+    return np.tanh(1.8 * x * env) * 0.9
+
+
+def kapi():
+    """Kapı çalma: üç tok vuruş."""
+    y = np.zeros(int(0.9 * SR))
+    for i, at in enumerate((0.0, 0.22, 0.44)):
+        t = _t(0.16)
+        hit = (np.sin(2 * np.pi * 180 * t) * 0.8 + _fft_band(_noise(0.16, 40 + i), 200, 1800) * 0.6) * np.exp(-t / 0.035)
+        _place(y, hit, at)
+    return y
+
+
+def zafer():
+    """Zafer / tebrik fanfarı: yükselen arpej + akor."""
+    notes = [523.3, 659.3, 784.0]
+    y = np.zeros(int(1.6 * SR))
+    for i, f in enumerate(notes):
+        _place(y, 0.35 * _tone([f, f * 2, f * 3], 0.25, 0.15, [1, 0.4, 0.2]), i * 0.11)
+    for f in notes + [1046.5]:
+        _place(y, 0.28 * _tone([f, f * 2, f * 3], 1.2, 0.6, [1, 0.5, 0.25]), 0.36)
+    return y
+
+
+def kus():
+    """Kuş cıvıltısı."""
+    y = np.zeros(int(1.2 * SR))
+    rng = np.random.default_rng(41)
+    for i in range(5):
+        d = rng.uniform(0.06, 0.12)
+        t = _t(d)
+        f = 3200 + 1400 * np.sin(np.pi * t / d) + rng.uniform(-300, 300)
+        _place(y, 0.5 * _sweep(f, t) * np.sin(np.pi * t / d) ** 2, 0.05 + i * 0.17 + rng.uniform(0, 0.05))
+    return y
+
+
+def saat():
+    """Saat tıkırtısı (tik-tak, 2 saniye)."""
+    y = np.zeros(int(2.0 * SR))
+    for i in range(4):
+        t = _t(0.03)
+        f = 3500 if i % 2 == 0 else 2600
+        _place(y, _fft_band(_noise(0.03, 50 + i), f - 800, f + 1500) * np.exp(-t / 0.006), i * 0.5)
+    return y
+
+
+def ates(d=3.0):
+    """Ateş çıtırtısı."""
+    t = _t(d)
+    y = _lowpass(_noise(d, 60), 600) * 0.35 * (0.7 + 0.3 * np.sin(2 * np.pi * 0.6 * t))
+    rng = np.random.default_rng(61)
+    for _ in range(int(d * 14)):
+        dd = rng.uniform(0.005, 0.02)
+        c = _fft_band(_noise(dd, int(rng.integers(1e6))), 1500, 9000) * np.exp(-_t(dd) / (dd / 4))
+        _place(y, c * rng.uniform(0.3, 1.0), rng.uniform(0, d - 0.03))
+    return y * np.clip(t / 0.3, 0, 1) * np.clip((d - t) / 0.4, 0, 1)
+
+
+def yagmur(d=4.0):
+    """Yağmur ambiyansı."""
+    t = _t(d)
+    y = _fft_band(_noise(d, 70), 400, 7000) * 0.35
+    rng = np.random.default_rng(71)
+    for _ in range(int(d * 40)):
+        _place(y, 0.25 * _fft_band(_noise(0.012, int(rng.integers(1e6))), 2000, 8000) * np.exp(-_t(0.012) / 0.003),
+               rng.uniform(0, d - 0.02))
+    return y * np.clip(t / 0.5, 0, 1) * np.clip((d - t) / 0.5, 0, 1)
+
+
+def telefon():
+    """Telefon zili (iki çalış)."""
+    y = np.zeros(int(2.4 * SR))
+    for at in (0.0, 1.2):
+        t = _t(0.8)
+        ring = (np.sin(2 * np.pi * 1000 * t) + np.sin(2 * np.pi * 1250 * t)) * (np.sin(2 * np.pi * 20 * t) > 0)
+        _place(y, 0.4 * ring * np.clip(t / 0.01, 0, 1) * np.clip((0.8 - t) / 0.02, 0, 1), at)
+    return y
+
+
+def robot():
+    """Robot / bilgisayar bip-bop."""
+    y = np.zeros(int(1.0 * SR))
+    for i, f in enumerate((880, 660, 1320, 990, 1760, 740)):
+        t = _t(0.1)
+        sq = np.sign(np.sin(2 * np.pi * f * t))
+        _place(y, 0.3 * _lowpass(sq, 5000) * np.clip((0.1 - t) / 0.01, 0, 1), i * 0.14)
+    return y
+
+
+def sus():
+    """'Şşşt' sesi."""
+    d = 1.1
+    return _fft_band(_noise(d, 80), 2500, 9000) * _bump(int(d * SR), 0.3, 1.0) * 0.8
+
+
+def tokat():
+    """Tokat / şaplak."""
+    t = _t(0.25)
+    crack = _fft_band(_noise(0.25, 90), 800, 9000) * np.exp(-t / 0.018)
+    body = np.sin(2 * np.pi * 140 * t) * np.exp(-t / 0.04) * 0.5
+    return np.tanh(2.0 * (crack + body))
+
+
+def cam():
+    """Cam kırılması."""
+    d = 1.4
+    y = _fft_band(_noise(d, 100), 2500, 12000) * _env(int(d * SR), 0.002, 0.08) * 0.9
+    rng = np.random.default_rng(101)
+    for _ in range(30):
+        f = rng.uniform(2500, 7000)
+        _place(y, 0.12 * _tone([f, f * 1.7], 0.4, rng.uniform(0.05, 0.2)), rng.uniform(0.02, 0.9))
+    return y
+
+
+def dramatik():
+    """'Dun dun duuun' dramatik vurgu."""
+    y = np.zeros(int(2.8 * SR))
+
+    def hit(f, d):
+        t = _t(d)
+        x = sum(np.sin(2 * np.pi * f * k * t) / k for k in range(1, 9)) + 0.5 * np.sin(2 * np.pi * f / 2 * t)
+        return np.tanh(1.5 * x) * np.clip(t / 0.01, 0, 1) * np.exp(-t / (d * 0.5))
+    _place(y, 0.6 * hit(146.8, 0.35), 0.0)
+    _place(y, 0.6 * hit(155.6, 0.35), 0.42)
+    _place(y, 0.7 * hit(130.8, 2.0), 0.84)
+    return y
+
+
+def seviye():
+    """Seviye atlama / level up."""
+    y = np.zeros(int(0.9 * SR))
+    for i, f in enumerate((523.3, 659.3, 784.0, 1046.5, 1318.5)):
+        t = _t(0.12)
+        sq = _lowpass(np.sign(np.sin(2 * np.pi * f * t)), 6000)
+        _place(y, 0.3 * sq * np.exp(-t / 0.08), i * 0.08)
+    _place(y, 0.25 * _tone([2093, 2637], 0.5, 0.2), 0.42)
+    return y
+
+
+def nefes():
+    """Şaşırma nefesi / 'hıh!'."""
+    d = 0.5
+    return _fft_band(_noise(d, 110), 600, 4500) * _bump(int(d * SR), 0.25, 0.7) * 0.7
+
+
+def kalabalik(d=3.0):
+    """Kalabalık 'vaay' / tezahürat."""
+    rng = np.random.default_rng(120)
+    t = _t(d)
+    y = np.zeros_like(t)
+    for _ in range(18):
+        f0 = rng.uniform(140, 320)
+        f = f0 * (1 + 0.25 * np.sin(np.pi * t / d)) * (1 + 0.01 * np.sin(2 * np.pi * rng.uniform(4, 7) * t))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        y += sum(np.sin(k * ph) / k for k in range(1, 6)) * rng.uniform(0.3, 1.0)
+    y = _lowpass(y, 2500) / 18 + _fft_band(_noise(d, 121), 300, 3000) * 0.1
+    return y * _bump(len(t), 0.45, 1.0)
+
+
 # anahtar: (görünen ad, kategori, üretici, açıklama)
 EFEKTLER = {
     "whoosh": ("Whoosh", "Geçiş", whoosh, "rüzgar gibi geçiş sesi"),
@@ -349,6 +530,23 @@ EFEKTLER = {
     "kamera": ("Kamera deklanşörü", "Diğer", kamera, "fotoğraf çekme"),
     "daktilo": ("Daktilo", "Diğer", daktilo, "yazı yazılırken"),
     "bip": ("Sansür bip", "Diğer", bip, "küfür / gizli kelime"),
+    "sihir": ("Sihir / parıltı", "Vurgu", sihir, "büyü, parıltı, yıldız"),
+    "braam": ("Sinema braam", "Darbe", braam, "fragman, epik vuruş"),
+    "dramatik": ("Dramatik dun-dun", "Vurgu", dramatik, "şok, gerilim anı"),
+    "zafer": ("Zafer fanfarı", "Vurgu", zafer, "kazandın, tebrikler"),
+    "seviye": ("Seviye atlama", "Komik", seviye, "level up, oyun"),
+    "robot": ("Robot bip-bop", "Komik", robot, "bilgisayar, robot"),
+    "tokat": ("Tokat", "Komik", tokat, "şaplak, vurma"),
+    "nefes": ("Şaşırma nefesi", "Komik", nefes, "hıh!, şok"),
+    "sus": ("Şşşt", "Komik", sus, "sus işareti"),
+    "kalabalik": ("Kalabalık tezahürat", "Diğer", kalabalik, "vaay, seyirci"),
+    "kapi": ("Kapı çalma", "Diğer", kapi, "tık tık tık"),
+    "telefon": ("Telefon zili", "Diğer", telefon, "arama geliyor"),
+    "saat": ("Saat tik-tak", "Diğer", saat, "zaman, bekleme"),
+    "cam": ("Cam kırılması", "Darbe", cam, "kırılma, şangır"),
+    "kus": ("Kuş cıvıltısı", "Ortam", kus, "sabah, doğa"),
+    "ates": ("Ateş çıtırtısı", "Ortam", ates, "kamp ateşi, şömine"),
+    "yagmur": ("Yağmur", "Ortam", yagmur, "yağmur ambiyansı"),
 }
 # Türkçe komutlarda geçen kelimeler -> efekt
 ESANLAM = {
@@ -377,6 +575,23 @@ ESANLAM = {
     "kamera": ("kamera", "deklansor", "fotograf sesi", "cek sesi", "shutter"),
     "daktilo": ("daktilo", "klavye sesi", "yazi sesi"),
     "bip": ("bip", "sansur", "beep", "dut"),
+    "sihir": ("sihir", "buyu", "parilti", "pirilti", "magic", "sparkle", "yildiz sesi"),
+    "braam": ("braam", "fragman sesi", "trailer", "inception", "sinema sesi", "epik vurus"),
+    "dramatik": ("dramatik", "dun dun", "sok sesi", "gerilim sesi", "drama"),
+    "zafer": ("zafer", "fanfar", "tebrik", "kazanma sesi", "basari sesi"),
+    "seviye": ("seviye", "level up", "levelup", "oyun sesi"),
+    "robot": ("robot", "bilgisayar sesi", "bip bop"),
+    "tokat": ("tokat", "saplak", "slap"),
+    "nefes": ("nefes", "sasirma", "hih", "gasp"),
+    "sus": ("sus", "sst", "ssst", "sss"),
+    "kalabalik": ("kalabalik", "tezahurat", "seyirci", "vaay", "wow sesi"),
+    "kapi": ("kapi", "kapi calma", "knock"),
+    "telefon": ("telefon", "telefon zili", "arama sesi", "ring"),
+    "saat": ("saat", "tik tak", "tiktak", "zaman sesi"),
+    "cam": ("cam", "cam kirilmasi", "kirilma", "sangir"),
+    "kus": ("kus", "cicvilti", "civilti", "kus sesi"),
+    "ates": ("ates", "citirti", "somine", "kamp atesi"),
+    "yagmur": ("yagmur", "rain"),
 }
 SFX_DIR_KEY = "sfx"
 
@@ -442,6 +657,13 @@ def catalog():
     return out
 
 
+# Günlük dilde başka anlamı olan efektler: yalnızca komutta "ses/efekt" geçerse eklenir.
+SESLI_GEREKIR = {"sihir", "dramatik", "zafer", "seviye", "robot", "nefes", "sus", "kalabalik", "kapi", "telefon",
+                 "saat", "cam", "kus", "ates", "yagmur"}
+
+_KISA_SERBEST = {"pop", "tik", "zil", "ding", "boom", "bip", "coin", "davul", "kalp", "dut"}
+
+
 def find(text_norm):
     """Normalize edilmiş Türkçe metinde geçen efektleri sırasıyla döndürür."""
     hits = []
@@ -449,6 +671,10 @@ def find(text_norm):
         for w in words:
             i = text_norm.find(w)
             if i >= 0 and (i == 0 or not text_norm[i - 1].isalnum()):
+                j = i + len(w)
+                # kısa kelimeler ("sus", "cam", "kus", "saat") başka kelimelerin parçası olmasın
+                if len(w) <= 4 and j < len(text_norm) and text_norm[j].isalnum() and k not in _KISA_SERBEST:
+                    continue
                 hits.append((i, k))
                 break
     return [k for _, k in sorted(hits)]

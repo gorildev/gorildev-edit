@@ -411,7 +411,10 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                        (("soguk ton", "soguk renk", "soguk yap", "soguk filtre"), "soguk"),
                        (("vintage", "retro", "nostaljik"), "vintage"), (("canli", "renkleri canlandir", "renkli yap"), "canli"),
                        (("soluk", "mat renk", "pastel"), "soluk"), (("dramatik", "dram", "karanlik hava"), "dram")):
-        if _has(t, *words):
+        w = next((w for w in words if _has(t, w)), None)
+        if w and _has(t, *(f"{w} {x}" for x in ("muzi", "sarki", "parca", "ses", "efekt", "fon"))):
+            continue                                  # "dramatik ses efekti", "retro müzik": renk filtresi değil
+        if w:
             filt = key
             break
     if filt == "siyah_beyaz" and "siyah_beyaz" in it["vfx"]:

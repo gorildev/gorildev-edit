@@ -32,6 +32,7 @@ function lvEnsure() {
       <div class="lv-fx" id="lvFx"></div><div class="lv-ov" id="lvOv"></div></div></div>
     <div class="lv-bar"><button class="ghost sm" id="lvPlay" title="Oynat / durdur (Boşluk)">▶</button>
       <input type="range" id="lvSeek" min="0" max="1" step="0.01" value="0"><span id="lvTime" class="hint"></span>
+      <button class="ghost sm" id="lvDraw" title="Sansür: nesnenin etrafına kutu çiz (kutu nesneyi takip eder)">✏ Kutu çiz</button>
       <span class="lv-tag" title="Tarayıcıda anında, yaklaşık önizleme. Geçişler, LUT ve ses işlemleri tam sonuçta (Önizle) görünür.">⚡ CANLI · yaklaşık</span>
       <button class="ghost sm" id="lvClose" title="Canlı önizlemeyi kapat">✕</button></div>`;
   $(".stage").appendChild(box);
@@ -39,7 +40,11 @@ function lvEnsure() {
   $("#lvPlay").onclick = () => lvToggle();
   $("#lvClose").onclick = () => lvStop();
   $("#lvSeek").addEventListener("input", e => { lvSeek(+e.target.value); });
-  $("#lvArea").addEventListener("click", e => { if (e.target.id === "lvArea" || e.target.id === "lvOv") lvToggle(); });
+  $("#lvArea").addEventListener("click", e => { if (LIVE.draw || Date.now() - (LIVE.drewAt || 0) < 400) return; if (e.target.id === "lvArea" || e.target.id === "lvOv") lvToggle(); });
+  $("#lvDraw").onclick = () => LIVE.draw ? lvDrawEnd() : lvDrawStart(null);
+  $("#lvOv").addEventListener("pointerdown", lvDrawDown);
+  $("#lvOv").addEventListener("pointerdown", lvMoveDown);
+  $("#lvOv").addEventListener("dblclick", lvMoveReset);
   $("#lvOv").addEventListener("pointerdown", lvCensorDown);
   window.addEventListener("pointermove", lvCensorMove);
   window.addEventListener("pointerup", lvCensorUp);
@@ -143,7 +148,7 @@ function lvRefresh() {
     let ty = ["ust", "sol_ust", "sag_ust"].includes(kn) ? "0" : ["alt", "sol_alt", "sag_alt"].includes(kn) ? "-100%" : "-50%";
     if (y.x >= 0) { x = y.x; tx = "-50%"; }
     if (y.y >= 0) { yy = y.y; ty = "-50%"; }
-    ov.push(`<div class="lv-it lv-txt s-${y.stil} a-${y.animasyon}" data-a="${y.bas}" data-b="${y.son > y.bas ? y.son : 1e9}" style="left:${x * 100}%;top:${yy * 100}%;--tx:${tx};--ty:${ty};font-size:${fs}px;color:${lvCol(y.renk)};--c:${lvCol(y.renk)}">${esc(y.metin)}</div>`);
+    ov.push(`<div class="lv-it lv-txt lv-mv s-${y.stil} a-${y.animasyon}" data-mv="yazilar" data-mi="${i}" title="Sürükle → taşı · çift tıkla → eski konum" data-a="${y.bas}" data-b="${y.son > y.bas ? y.son : 1e9}" style="left:${x * 100}%;top:${yy * 100}%;--tx:${tx};--ty:${ty};font-size:${fs}px;color:${lvCol(y.renk)};--c:${lvCol(y.renk)}">${esc(y.metin)}</div>`);
   });
   // çıkartmalar
   d.cikartmalar.forEach((c, i) => {
@@ -151,15 +156,17 @@ function lvRefresh() {
     const w = c.boyut / 100 * m * (c.ad === "abone" ? 2.2 : 1);
     const inner = c.ad === "geri_sayim" ? `<span class="lv-cd" style="font-size:${w * 0.8}px" data-cd="${c.son}"></span>`
       : `<img src="/api/cikartma?ad=${encodeURIComponent(c.ad)}&px=${Math.min(512, Math.round(w * 2))}${c.metin ? "&metin=" + encodeURIComponent(c.metin) : ""}" style="width:${w}px">`;
-    ov.push(`<div class="lv-it lv-stk a-${c.animasyon}" data-a="${c.bas}" data-b="${c.son > c.bas ? c.son : T}" style="left:${x * 100}%;top:${y * 100}%">${inner}</div>`);
+    ov.push(`<div class="lv-it lv-stk lv-mv a-${c.animasyon}" data-mv="cikartmalar" data-mi="${i}" title="Sürükle → taşı · çift tıkla → eski konum" data-a="${c.bas}" data-b="${c.son > c.bas ? c.son : T}" style="left:${x * 100}%;top:${y * 100}%">${inner}</div>`);
   });
   // ilerleme çubuğu
   const il = d.ilerleme;
   if (il.aktif) ov.push(`<div class="lv-prog" style="${il.konum === "ust" ? "top" : "bottom"}:0;height:${Math.max(2, il.kalinlik * m / 1080)}px;background:${lvCol(il.renk)}" id="lvProg"></div>`);
   // sansür kutuları (sürüklenebilir)
-  d.sansurler.forEach((s, i) => ov.push(`<div class="lv-it lv-cs t-${s.tip}" data-a="${s.bas}" data-b="${s.son}" data-cs="${i}" style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%;height:${s.h * 100}%" title="Sansür · sürükle → taşı · köşeyi sürükle → boyutla"><i class="lv-rs" data-rs="1"></i></div>`));
+  d.sansurler.forEach((s, i) => ov.push(`<div class="lv-it lv-cs t-${s.tip}${s.oto ? " oto" : ""}${LIVE.draw && LIVE.draw.i === i ? " sel" : ""}" data-a="${s.bas}" data-b="${s.son}" data-cs="${i}" style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%;height:${s.h * 100}%" title="Sansür · sürükle → taşı · köşeyi sürükle → boyutla"><i class="lv-rs" data-rs="1"></i>${s.ad || s.oto ? `<b class="lv-cs-ad">${s.oto ? "🔎 " : ""}${esc(s.ad || "")}</b>` : ""}</div>`));
   if (d.altyazi.aktif) ov.push(`<div class="lv-capnote">💬 Altyazı tam önizlemede görünür</div>`);
-  ov.push(`<div class="lv-iznote hidden" id="lvIzNote">🎯 Kutular nesneyi takip ediyor…</div>`);
+  if (d.yazilar.length || d.cikartmalar.length) ov.push(`<div class="lv-mvnote">✋ Yazı ve emojileri sürükleyerek ekranda istediğin yere taşı</div>`);
+  ov.push(`<div class="lv-iznote hidden" id="lvIzNote">🎯 ${d.sansurler.some(x => x.oto) ? "Nesneler aranıyor ve takip ediliyor…" : "Kutular nesneyi takip ediyor…"}</div>`);
+  if (LIVE.draw) ov.push(`<div class="lv-drawnote">✏ ${LIVE.draw.i != null && d.sansurler[LIVE.draw.i] && d.sansurler[LIVE.draw.i].ad ? `“${esc(d.sansurler[LIVE.draw.i].ad)}” için n` : "N"}esnenin etrafına bir kutu çiz · Esc: vazgeç</div>`);
   $("#lvOv").innerHTML = ov.join("");
   lvTrackMaybe();
   lvSync(true); lvMusic(true); lvDraw();
@@ -349,6 +356,18 @@ function lvTrackWatch(job) {
     LIVE.izBusy = false;
     note() && note().classList.add("hidden");
     if (j.durum === "bitti" && j.sonuc) {
+      const kt = j.sonuc.kutular || {};
+      for (const [i, b] of Object.entries(kt)) {
+        const x = ed().sansurler[+i];
+        if (x && x.oto && sigs[+i] === lvBoxSig(x)) { Object.assign(x, b, {oto: false}); sigs[+i] = lvBoxSig(x); }
+      }
+      if (Object.keys(kt).length) {
+        addMsg("bot", j.sonuc.yerlesim === "ai" ? "🎯 Nesneleri karede buldum, kutular üstlerine yerleşti ve video boyunca takip ediyor. Yanlış olan varsa ✏ Kutu çiz ile düzelt."
+          : j.sonuc.yerlesim === "hareket" ? "🎯 Kutuları videodaki hareketten tahmin ederek yerleştirdim, nesneyi takip ediyorlar. Yanlış yerdeyse ⚡ Canlı önizlemede ✏ Kutu çiz'e bas ve nesnenin etrafına çiz."
+          : "🎯 Nesneyi kendim bulamadım. ⚡ Canlı önizlemede ✏ Kutu çiz'e bas ve nesnenin etrafına bir kutu çiz; sonra kutu nesneyi takip eder.");
+        if (typeof renderEdInspector === "function") renderEdInspector();
+        lvRefresh();
+      }
       for (const [i, path] of Object.entries(j.sonuc.iz)) LIVE.iz[i] = {sig: sigs[+i], path};
       lvDraw();
       lvTrackMaybe();                                   // bu arada kutu değiştiyse yeniden hesapla
@@ -376,9 +395,85 @@ function lvCensorDown(e) {
   const s0 = {...s, x: parseFloat(el.style.left) / 100, y: parseFloat(el.style.top) / 100};
   LIVE.drag = {el, i, x0: e.clientX, y0: e.clientY, s0, rs: !!e.target.dataset.rs};
 }
+// ---- sansür: nesnenin etrafına kutu çiz
+function lvDrawStart(i) {
+  lvPause();
+  LIVE.draw = {i: i == null ? null : i};
+  $("#lvOv").classList.add("drawing");
+  $("#lvDraw") && $("#lvDraw").classList.add("on");
+  lvRefresh();
+}
+function lvDrawEnd() {
+  LIVE.draw = null;
+  $("#lvOv").classList.remove("drawing");
+  $("#lvDraw") && $("#lvDraw").classList.remove("on");
+  $("#lvRect") && $("#lvRect").remove();
+  lvRefresh();
+}
+function lvDrawDown(e) {
+  if (!LIVE.draw || e.button !== 0) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const fr = $("#lvFrame").getBoundingClientRect();
+  const x0 = lvClamp((e.clientX - fr.left) / fr.width, 0, 1), y0 = lvClamp((e.clientY - fr.top) / fr.height, 0, 1);
+  let r = $("#lvRect");
+  if (!r) { r = document.createElement("div"); r.id = "lvRect"; r.className = "lv-rect"; $("#lvOv").appendChild(r); }
+  LIVE.draw.p = {x0, y0, fr};
+  const mv = ev => {
+    const x1 = lvClamp((ev.clientX - fr.left) / fr.width, 0, 1), y1 = lvClamp((ev.clientY - fr.top) / fr.height, 0, 1);
+    LIVE.draw.q = {x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0)};
+    Object.assign(r.style, {left: LIVE.draw.q.x * 100 + "%", top: LIVE.draw.q.y * 100 + "%", width: LIVE.draw.q.w * 100 + "%", height: LIVE.draw.q.h * 100 + "%"});
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", mv); window.removeEventListener("pointerup", up);
+    const q = LIVE.draw && LIVE.draw.q;
+    LIVE.drewAt = Date.now();
+    if (!q || q.w < 0.015 || q.h < 0.015) { r.remove(); if (LIVE.draw) LIVE.draw.q = null; return; }
+    const T = S.edit.cikis_suresi, t = +LIVE.t.toFixed(2), list = ed().sansurler;
+    const box = {x: +q.x.toFixed(4), y: +q.y.toFixed(4), w: +Math.max(0.03, q.w).toFixed(4), h: +Math.max(0.03, q.h).toFixed(4), takip: true, oto: false};
+    let i = LIVE.draw.i;
+    if (i != null && list[i]) Object.assign(list[i], box, {an: +lvClamp(t, list[i].bas, list[i].son).toFixed(2)});
+    else { list.push({bas: 0, son: +T.toFixed(2), tip: S.csTip || "bulanik", an: t, ad: "", ...box}); i = list.length - 1; }
+    lvDrawEnd();
+    edQueueSave("Sansür kutusu çizildi");
+    addMsg("bot", `✏ Kutu çizildi${list[i].ad ? ` (${list[i].ad})` : ""}. Kutu şimdi nesneyi video boyunca takip edecek.`);
+  };
+  window.addEventListener("pointermove", mv); window.addEventListener("pointerup", up);
+}
+window.addEventListener("keydown", e => { if (e.key === "Escape" && window.LIVE && LIVE.draw) lvDrawEnd(); });
+
+// ---- yazı / emoji: serbest konum (0-1 merkez), sürükle-bırak
+function lvMoveDown(e) {
+  const el = e.target.closest("[data-mv]");
+  if (!el || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  lvPause();
+  const fr = $("#lvFrame").getBoundingClientRect(), r = el.getBoundingClientRect();
+  const cx = (r.left + r.width / 2 - fr.left) / fr.width, cy = (r.top + r.height / 2 - fr.top) / fr.height;
+  LIVE.drag = {el, mv: el.dataset.mv, i: +el.dataset.mi, x0: e.clientX, y0: e.clientY, cx, cy};
+  el.classList.add("mv-on");
+}
+function lvMoveDrag(e, D) {
+  const it = ed()[D.mv][D.i];
+  if (!it) return;
+  const x = lvClamp(D.cx + (e.clientX - D.x0) / LIVE.fw, 0.02, 0.98), y = lvClamp(D.cy + (e.clientY - D.y0) / LIVE.fh, 0.02, 0.98);
+  it.x = +x.toFixed(4); it.y = +y.toFixed(4);
+  D.el.style.left = x * 100 + "%"; D.el.style.top = y * 100 + "%";
+  D.el.style.setProperty("--tx", "-50%"); D.el.style.setProperty("--ty", "-50%");
+  D.moved = true;
+}
+function lvMoveReset(e) {
+  const el = e.target.closest("[data-mv]");
+  if (!el) return;
+  const it = ed()[el.dataset.mv][+el.dataset.mi];
+  if (!it || (it.x < 0 && it.y < 0)) return;
+  it.x = -1; it.y = -1;
+  edQueueSave("Konum sıfırlandı");
+  lvRefresh();
+}
 function lvCensorMove(e) {
   const D = LIVE.drag;
   if (!D) return;
+  if (D.mv) return lvMoveDrag(e, D);
   const dx = (e.clientX - D.x0) / LIVE.fw, dy = (e.clientY - D.y0) / LIVE.fh, s = ed().sansurler[D.i], o = D.s0;
   if (!s) return;
   if (D.rs) { s.w = +lvClamp(o.w + dx, 0.03, 1 - o.x).toFixed(4); s.h = +lvClamp(o.h + dy, 0.03, 1 - o.y).toFixed(4); }
@@ -390,11 +485,13 @@ function lvCensorUp() {
   const D = LIVE.drag;
   if (!D) return;
   LIVE.drag = null;
+  if (D.mv) { D.el.classList.remove("mv-on"); if (D.moved) { edQueueSave(D.mv === "yazilar" ? "Yazı taşındı" : "Emoji taşındı"); if (typeof renderEdInspector === "function") renderEdInspector(); } return; }
   if (!D.moved) return;
   const s = ed().sansurler[D.i];
   if (s) {
     if (D.rs) { s.x = D.s0.x; s.y = D.s0.y; }
     s.an = +lvClamp(LIVE.t, s.bas, s.son).toFixed(2);       // kutunun nesneye oturduğu an: takip buradan başlar
+    s.oto = false;
   }
   edQueueSave(D.rs ? "Sansür kutusu boyutlandı" : "Sansür kutusu taşındı");
 }

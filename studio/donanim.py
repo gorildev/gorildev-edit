@@ -74,6 +74,39 @@ def detect(force=False):
         return enc
 
 
+_enc_list = {}
+
+
+def encoder_list():
+    """FFmpeg'in derlendiği kodlayıcıların listesi (metin; okunamazsa "")."""
+    key = _key()
+    if key in _enc_list:
+        return _enc_list[key]
+    try:
+        r = subprocess.run([media.ffmpeg_bin(), "-hide_banner", "-encoders"], stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=20, creationflags=media._NOWIN)
+        txt = r.stdout.decode("utf-8", "replace")
+    except Exception:
+        txt = ""
+    _enc_list[key] = txt
+    return txt
+
+
+def cpu_args(preset, crf):
+    """İşlemciyle kodlama. Bilgisayardaki FFmpeg'de libx264 yoksa (bazı hazır FFmpeg paketlerinde yoktur)
+    sırayla libopenh264, Windows Media Foundation ve mpeg4 kullanılır; böylece ekran kartı kapalıyken de kaydedilir."""
+    q = int(crf)
+    L = encoder_list()
+    if not L or " libx264 " in L:
+        return ["-c:v", "libx264", "-preset", preset, "-crf", str(q), "-pix_fmt", "yuv420p"]
+    rate = "12M" if q <= 18 else "8M" if q <= 21 else "5M" if q <= 24 else "3M"
+    if " libopenh264 " in L:
+        return ["-c:v", "libopenh264", "-b:v", rate, "-pix_fmt", "yuv420p"]
+    if " h264_mf " in L:
+        return ["-c:v", "h264_mf", "-b:v", rate, "-pix_fmt", "nv12"]
+    return ["-c:v", "mpeg4", "-q:v", "2" if q <= 21 else "4", "-pix_fmt", "yuv420p"]
+
+
 def mode():
     return config.load_settings().get("donanim", "oto")
 

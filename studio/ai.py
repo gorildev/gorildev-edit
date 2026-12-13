@@ -5,6 +5,7 @@ Claude API anahtarı varsa Claude kullanılır; yoksa yerel (kural tabanlı) Tü
 """
 import base64
 import json
+from pathlib import Path
 
 from . import media
 from .config import MODEL, api_key
@@ -156,7 +157,10 @@ Alanlar:
 - cikis.kalite: taslak (hızlı, 720p), normal (1080p), yuksek (en iyi, kaynak 4K ise 4K).
 - klip.rampa: hız rampası (velocity edit): yok, hizlan, yavasla, vurus (hızlı → ağır çekim → hızlı), yavas_hizli, montaj.
 - muzik.dosya hazır kütüphaneden de olabilir: "kutuphane:trap", "kutuphane:lofi", "kutuphane:epik", "kutuphane:gerilim",
-  "kutuphane:eglenceli", "kutuphane:house", "kutuphane:duygusal" (telifsiz). Kullanıcı müzik türü söylerse bunları kullan.
+  "kutuphane:eglenceli", "kutuphane:house", "kutuphane:duygusal", "kutuphane:phonk", "kutuphane:reggaeton",
+  "kutuphane:akustik", "kutuphane:motivasyon", "kutuphane:retro", "kutuphane:chiptune", "kutuphane:drill",
+  "kutuphane:tropikal" (telifsiz). Kullanıcı müzik türü söylerse en yakınını kullan. Müzik eklerken ses.ducking true olsun
+  (konuşma varken müzik otomatik kısılır).
 - yazilar[].konum ayrıca sol_ust, sag_ust, sol_alt, sag_alt, sol, sag olabilir. yazilar[].x / y: 0–1 arası serbest merkez
   konumu (-1 = konum alanını kullan).
 - cikartmalar: ÇIKTI zamanında çıkartmalar [{ad, bas, son, konum, x, y, boyut (ekranın % 5–90, 22 normal), animasyon
@@ -190,7 +194,7 @@ Yapamayacağın bir şey istenirse (ör. nesneyi videodan tamamen silmek) bunu n
 def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of, gorseller=(), simdi=None):
     """Video Düzenle komutu. Dönüş: (yeni_durum, cevap, eylem, kaynak)."""
     from . import cikartma, editor, lut, muzik, sfx
-    from .edit_commands import parse
+    from .anlama import parse
     from .edit_extra import intents
     from .local_ai import _norm
 
@@ -250,3 +254,29 @@ def _rel_str(p):
         return str(p.relative_to(DATA)).replace("\\", "/")
     except ValueError:
         return str(p)
+
+
+LOCATE_SYSTEM = """Bir video karesinde istenen nesnelerin yerini bulursun. Koordinatlar 0-1 arası, karenin sol üst köşesine göre:
+x, y kutunun sol üst köşesi; w, h genişlik ve yükseklik. Kutu nesneyi tamamen ve sıkıca sarsın. Nesne karede
+görünmüyorsa bulundu=false ver. Her istenen nesne için sırayla tam bir sonuç döndür; aynı nesneyi iki kez verme."""
+
+
+def locate_objects(jpg, names):
+    """Karedeki nesnelerin kutuları. names: ["lastik parlatıcı", ...]. Dönüş: [{bulundu, x, y, w, h}, ...]."""
+    num = {"type": "number"}
+    item = {"type": "object", "additionalProperties": False, "required": ["ad", "bulundu", "x", "y", "w", "h"],
+            "properties": {"ad": {"type": "string"}, "bulundu": {"type": "boolean"}, "x": num, "y": num, "w": num, "h": num}}
+    schema = {"type": "object", "additionalProperties": False, "required": ["nesneler"],
+              "properties": {"nesneler": {"type": "array", "items": item}}}
+    liste = "\n".join(f"{i + 1}. {n}" for i, n in enumerate(names))
+    out = _ask([_img_block(Path(jpg)), {"type": "text", "text": f"Bu karede şu nesneleri bul (sansürlenecek):\n{liste}"}],
+               schema, max_tokens=2000, system=LOCATE_SYSTEM)["nesneler"]
+    res = []
+    for i in range(len(names)):
+        f = out[i] if i < len(out) else None
+        if f:
+            f = {k: (min(1.0, max(0.0, float(f[k]))) if k in "xywh" else f[k]) for k in f}
+            if f["w"] < 0.01 or f["h"] < 0.01:
+                f["bulundu"] = False
+        res.append(f)
+    return res

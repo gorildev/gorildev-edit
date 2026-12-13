@@ -174,14 +174,28 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
 - **🎯 Akıllı kadraj**: Format › Kenarlar › Akıllı kadraj. Yatay videoyu dikeye çevirirken kadraj hareketi ve konuyu
   takip eder. Komut: "akıllı kadraj", "konuyu takip etsin".
 - **🚀 Ekran kartıyla kaydetme**: NVIDIA, Intel, AMD (ve Mac) kodlayıcıları otomatik bulunur, kaydetme hızlanır.
-  Ayarlar › "Kaydederken ekran kartını kullan". Sorun çıkarsa kendiliğinden işlemciye döner.
+  Ayarlar › "Kaydederken ekran kartını kullan". Sorun çıkarsa kendiliğinden işlemciye döner. Kapalıyken bilgisayardaki
+  FFmpeg'de libx264 olmasa bile uyumlu bir kodlayıcıyla kaydedilir (3.6.0).
 - **✂ Böl / ⏸ Kare dondur / 🔊 klip sesi**: Kurgu sekmesinde, oynatıcıdaki anda. Komut: "burada ikiye böl",
   "3. saniyede kareyi 2 saniye dondur".
 - **📈 Ses seviyesi eğrisi**: Ses sekmesinde belli anlarda sesi kıs/aç; noktalar katman şeridinde sürüklenir.
-- **🙈 Sansür**: Efekt sekmesi. Bulanık, pikselli ya da siyah bant kutu. Nesnenin göründüğü bir anda kutuyu canlı
-  önizlemede nesnenin üstüne sürükle; 🎯 açıkken kutu nesneyi (elde tutulan ürün, yüz, plaka) video boyunca takip eder
-  (3.5.1). Zaman söylenmezse tüm videoya uygulanır. Komut: "elindeki şişeye ve fırçaya video boyunca sansür koy",
-  "yüzü bulanıklaştır", "4 ile 8 arasını pikselle", "plakayı siyah bantla kapat".
+- **🙈 Sansür**: Efekt sekmesi. Bulanık, pikselli ya da siyah bant kutu. Komutla eklenen kutular nesnenin üstüne
+  kendiliğinden yerleşir (Claude anahtarı varsa kareye bakarak, yoksa videodaki hareketten tahminle) ve nesneyi video
+  boyunca takip eder (3.6.0: hızlı hareket, yaklaşıp uzaklaşma, kayan arka plan ve kısa süre kaybolma durumlarında da).
+  Yanlış yere oturursa canlı önizlemede **✏ Kutu çiz** ile nesnenin etrafına bir kutu çiz. Zaman söylenmezse tüm videoya
+  uygulanır. Komut: "elindeki şişeye ve fırçaya video boyunca sansür koy", "yüzü bulanıklaştır", "4 ile 8 arasını
+  pikselle", "plakayı siyah bantla kapat".
+- **✋ Yazı ve emojileri serbestçe taşı** (3.6.0): canlı önizlemede yazıyı / emojiyi sürükleyip ekranın istediğin yerine
+  bırak; çift tıklarsan eski konumuna döner.
+- **🎵 Müzik ve ses efekti kütüphanesi** (3.6.0): 15 hazır müzik türü (trap, lo-fi, epik, gerilim, eğlenceli, house,
+  duygusal, phonk, reggaeton, akustik gitar, motivasyon, retro synthwave, 8-bit oyun, drill, tropikal) ve 42 ses efekti
+  (yeni: sihir, sinema braam, dramatik dun-dun, zafer, seviye atlama, robot, tokat, şaşırma, şşşt, kalabalık, kapı,
+  telefon, saat, cam kırılması, kuş, ateş, yağmur). Konuşma olduğunda müzik otomatik kısılır (yaklaşık −20 dB).
+- **⏹ Tüm işlemleri durdur** (3.6.0): Ayarlar'da ya da işlem çubuğundaki ⏹ ile devam eden kaydetmeyi keser, sıradaki işleri
+  iptal eder.
+- **🗣 Daha anlayışlı yerel asistan** (3.6.0): tırnaksız yazı ("2. saniyeye MERHABA yazısı ekle"), tek mesajda birden çok
+  komut ("müzik ekle, sonra 5. saniyeye boom koy"), yazım hataları ("bulanklaştır") ve genel istekler ("daha enerjik
+  yap", "profesyonel olsun", "kısalt") anlaşılır; anlaşılmazsa en yakın komutlar önerilir. "neler yapabilirsin" yaz.
 - **📋 Kopyala / yapıştır** (3.5.1): sohbetteki yazılar seçilebilir; sağ tıkla kes / kopyala / yapıştır / tümünü seç.
   Mesajlardaki ⧉ kopyalar, ✎ yazdığın komutu düzenlemek için kutuya geri koyar. Komut kutusunda Shift+Enter yeni satır.
 - **💬 Altyazı**: "✏ Kelimeleri tek tek düzenle" ile yanlış kelimeyi düzelt ya da sil; "📄 SRT dosyası indir" ile

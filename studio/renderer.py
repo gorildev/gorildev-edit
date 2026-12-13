@@ -6,7 +6,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import media
+from . import donanim, media
 from .config import FOLDERS, CACHE
 
 XFADE = {"fade": "fade", "flash": "fadewhite", "zoom": "zoomin", "kaydirma": "smoothleft",
@@ -82,7 +82,7 @@ def render_segment(clip, out, W, H, fps, preview):
         args += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
         amap, afilter = "1:a", []
     args += ["-vf", ",".join(vf), *afilter, "-map", "0:v:0", "-map", amap, "-t", f"{L:.3f}",
-             "-c:v", "libx264", "-preset", "ultrafast" if preview else "veryfast", "-crf", "18",
+             *donanim.cpu_args("ultrafast" if preview else "veryfast", 18),
              "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2", out]
     media.run(args)
 
@@ -246,8 +246,7 @@ def render(style, plan, preview=False, progress=lambda p, m: None, out_name=None
         name = out_name or f"edit_{_safe_name(style['ad'])}_{stamp}{'_onizleme' if preview else ''}.mp4"
         out = FOLDERS["cikti"] / name
         args += [media.filter_script_option(), gfile, "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}",
-                 "-c:v", "libx264", "-preset", "ultrafast" if preview else "medium",
-                 "-crf", "26" if preview else "18", "-r", fps, "-pix_fmt", "yuv420p",
+                 *donanim.cpu_args("ultrafast" if preview else "medium", 26 if preview else 18), "-r", fps,
                  "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
         try:
             media.run(args)

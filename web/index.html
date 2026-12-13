@@ -188,7 +188,8 @@
 </main>
 
 <div id="jobBar" class="jobbar hidden">
-  <div class="jobtext"><b id="jobTitle"></b> <span id="jobMsg"></span></div>
+  <div class="row gap6"><div class="jobtext grow"><b id="jobTitle"></b> <span id="jobMsg"></span></div>
+    <button class="ghost sm x" id="btnJobStop" title="Durdur (tüm işlemler)">⏹</button></div>
   <div class="progress"><div id="jobProg"></div></div>
 </div>
 
@@ -206,6 +207,11 @@
     <label class="field">Kaydederken ekran kartını kullan (GPU)
       <select id="gpuSel"><option value="oto">Otomatik (varsa ekran kartı)</option><option value="kapali">Kapalı (sadece işlemci)</option></select></label>
     <div class="row gap6"><span class="hint grow" id="gpuText"></span><button class="ghost sm" id="btnGpuCheck">↻ Denetle</button></div>
+    <div class="upd-box reset-box">
+      <div class="row gap6"><b>⏹ İşlemleri sıfırla</b><span class="spacer"></span>
+        <button class="ghost sm danger" id="btnStopAll">Tüm işlemleri durdur</button></div>
+      <div class="hint" id="stopText">Devam eden kaydetme / önizleme / altyazı işlemini keser ve sıradaki tüm işleri iptal eder.</div>
+    </div>
     <div class="upd-box">
       <div class="row gap6"><b>Sürüm <span id="verText"></span></b><span class="spacer"></span>
         <button class="ghost sm" id="btnCheckUpd">↻ Güncellemeleri denetle</button></div>

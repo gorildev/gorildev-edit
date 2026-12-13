@@ -181,6 +181,49 @@ def whistle(m, dur, vel=1.0):
     return vel * 0.28 * x * env
 
 
+def square(m, dur, vel=1.0, duty_soft=1.0, attack=0.004, release=0.05):
+    """Bant sınırlı kare dalga (8-bit / chiptune)."""
+    t = _t(dur + release)
+    f = mf(m)
+    out = np.zeros_like(t)
+    for k in range(1, 30, 2):
+        if f * k > 11000:
+            break
+        out += (1 / k) * np.sin(2 * np.pi * f * k * t) * (1 if k < 8 else duty_soft)
+    env = np.clip(t / attack, 0, 1) * np.clip((dur + release - t) / release, 0, 1)
+    return vel * 0.3 * out * env
+
+
+def cowbell(m, dur=0.35, vel=1.0):
+    """808 tarzı inek zili (phonk)."""
+    t = _t(dur)
+    f1, f2 = mf(m), mf(m) * 1.48
+    x = np.sign(np.sin(2 * np.pi * f1 * t)) + np.sign(np.sin(2 * np.pi * f2 * t))
+    x = _fft_filter(x, 500, 6000)
+    return vel * 0.35 * x * np.exp(-t / (dur * 0.35)) * np.clip(t / 0.002, 0, 1)
+
+
+def marimba(m, dur, vel=1.0):
+    return vel * 0.5 * additive(mf(m), min(dur, 0.8), [1, 0.35, 0.12], decay=4.0, power=0.9, attack=0.002,
+                                release=0.08, ratios=[1, 3.93, 9.2])
+
+
+def k808_slide(m0, m1, dur, at=0.6):
+    """Kaydırmalı 808 (drill)."""
+    t = _t(dur + 0.08)
+    g = np.clip((t / max(dur, 1e-3) - at) / 0.25, 0, 1)
+    f = mf(m0) * (mf(m1) / mf(m0)) ** g * (1 + 1.0 * np.exp(-t * 45))
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR)
+    env = np.exp(-t / max(0.35, dur)) * np.clip((dur + 0.08 - t) / 0.08, 0, 1)
+    return np.tanh(2.4 * x) * env
+
+
+def noise_hit(dur=0.08, lo=2000, hi=None, seed=21):
+    t = _t(dur)
+    n = _fft_filter(np.random.default_rng(seed).uniform(-1, 1, len(t)), lo, hi)
+    return n * np.exp(-t / (dur / 3))
+
+
 def swell(d, seed=9):
     """Ters zil / yükselen gürültü (bölüm geçişi)."""
     t = _t(d)
@@ -433,6 +476,218 @@ def _duygusal():
     return p.bitir(drive=1.05)
 
 
+def _phonk():
+    p = Parca(130, 16, 88)
+    roots = [41, 37, 39, 36]                                      # Fm Db Eb C
+    K, S, H = kick(120, 42, 0.3, 0.2), clap(8), hat(seed=12)
+    cb = [77, None, 80, 77, None, 75, 77, None, 72, None, 75, 77, None, 80, 82, None]
+    for bar in range(16):
+        b0 = bar * 4
+        rt = roots[bar % 4]
+        for j, k in enumerate((0, 1.5, 2.75)):
+            p.add(K, b0 + k, 0.9)
+            p.add(k808(rt, (1.5 if j == 0 else 1.25 if j == 1 else 1.25) * p.sb), b0 + k, 0.8)
+        p.add(S, b0 + 2, 0.7)
+        for s in range(8):
+            p.add(H, b0 + s * 0.5, 0.3, 0.3)
+        if bar >= 2:
+            for s, m in enumerate(cb):
+                if m:
+                    p.add(cowbell(m - (3 if bar % 4 == 1 else 0)), b0 + s * 0.25, 0.55, -0.2)
+        if bar >= 8:
+            p.chord(saw, [rt + 24, rt + 27, rt + 31], b0, 4 * p.sb, 0.12, nh=5, attack=0.6)
+    return p.bitir(drive=1.7)
+
+
+def _reggaeton():
+    p = Parca(95, 16, 99)
+    prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]      # Am F C G
+    roots = [33, 29, 36, 31]
+    K, S, H = kick(120, 48, 0.22), snare(200, 0.08, 13), hat(seed=14)
+    for bar in range(16):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        for c in (0, 2):                                          # dembow
+            p.add(K, b0 + c, 0.85)
+            p.add(K, b0 + c + 1, 0.75)
+            p.add(S, b0 + c + 0.75, 0.5)
+            p.add(S, b0 + c + 1.5, 0.5)
+        for s in range(8):
+            p.add(H, b0 + s * 0.5, 0.18, 0.3)
+        for k in (0, 0.75, 1.5, 2, 2.75, 3.5):
+            p.add(bass(rt + 12, 0.4 * p.sb, bright=0.4), b0 + k, 0.55)
+        for k in (0.5, 1.5, 2.5, 3.5):
+            p.chord(pluck, [m + 12 for m in ch], b0 + k, 0.4 * p.sb, 0.5, strum=0.01, bright=8)
+        if bar >= 8:
+            for s, m in enumerate([76, 74, 72, 74, 76, 79, 76, 74]):
+                if (s + bar) % 3:
+                    p.add(marimba(m, 0.4), b0 + s * 0.5, 0.45, -0.2)
+    return p.bitir(drive=1.3)
+
+
+def _akustik():
+    p = Parca(100, 16, 111)
+    prog = [[55, 59, 62, 67, 71], [50, 57, 62, 66, 69], [52, 59, 64, 67, 71], [48, 55, 60, 64, 67]]  # G D Em C
+    roots = [43, 38, 40, 36]
+    K, SN, SH = kick(110, 52, 0.18, 0.05), clap(15), shaker(16)
+    strum = [(0, 1, 1.0), (1, 1, 0.8), (1.5, -1, 0.55), (2.5, -1, 0.55), (3, 1, 0.8), (3.5, -1, 0.6)]
+    for bar in range(16):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        for k, d, v in strum:
+            notes = ch if d > 0 else list(reversed(ch[1:]))
+            p.chord(pluck, notes, b0 + k, 0.9 * p.sb, 0.75 * v, strum=0.014, spread=0.6, bright=14)
+        p.add(bass(rt, 1.8 * p.sb, bright=0.1), b0, 0.45)
+        p.add(bass(rt + 7, 1.8 * p.sb, bright=0.1), b0 + 2, 0.4)
+        if bar >= 4:
+            p.add(K, b0, 0.6)
+            p.add(K, b0 + 2.5, 0.5)
+            p.add(SN, b0 + 1, 0.4)
+            p.add(SN, b0 + 3, 0.4)
+            for s in range(8):
+                p.add(SH, b0 + s * 0.5, 0.25, 0.4)
+        if bar >= 8:
+            for s, m in enumerate([74, None, 71, 74, 76, None, 74, 71]):
+                if m:
+                    p.add(whistle(m, 0.45 * p.sb), b0 + s * 0.5, 0.4, -0.2)
+    return p.bitir(drive=1.1)
+
+
+def _motivasyon():
+    p = Parca(120, 16, 122)
+    prog = [[60, 64, 67], [55, 59, 62], [57, 60, 64], [53, 57, 60]]     # C G Am F
+    roots = [36, 31, 33, 29]
+    K, C, H = kick(130, 50, 0.22), clap(17), hat(seed=18)
+    mel = [[79, None, 79, 81, 79, None, 76, None], [74, None, 74, 76, 74, None, 71, 74],
+           [76, None, 76, 77, 76, None, 72, None], [72, 74, 76, None, 77, 76, 74, None]]
+    for bar in range(16):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        for k in range(4):
+            p.chord(piano, ch, b0 + k, 0.9 * p.sb, 0.55)
+        p.add(piano(rt + 12, 3.8 * p.sb, 0.8), b0, 0.5)
+        if bar >= 4:
+            p.chord(saw, [m + 12 for m in ch], b0, 4 * p.sb, 0.18, nh=10, attack=0.6, release=0.9, spread=0.9)
+            for s in range(4):
+                p.add(K, b0 + s, 0.7 if bar < 8 else 0.85)
+        if bar >= 8:
+            p.add(C, b0 + 1, 0.55)
+            p.add(C, b0 + 3, 0.55)
+            for s in range(8):
+                p.add(H, b0 + s * 0.5 + 0.0, 0.2 if s % 2 == 0 else 0.3, 0.2)
+                p.add(bass(rt + 12, 0.42 * p.sb, bright=0.4), b0 + s * 0.5, 0.5)
+            for s, m in enumerate(mel[bar % 4]):
+                if m:
+                    p.add(bell(m, 0.5), b0 + s * 0.5, 0.4, -0.15)
+    p.add(swell(4 * p.sb), 7 * 4, 0.6)
+    return p.bitir(drive=1.25)
+
+
+def _retro():
+    p = Parca(110, 16, 133)
+    prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]      # Am F C G
+    roots = [33, 29, 36, 31]
+    K, S, H = kick(130, 50, 0.25), snare(180, 0.22, 19), hat(seed=20)
+    arp = [0, 1, 2, 1, 0, 2, 1, 2]
+    for bar in range(16):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        for s in range(8):
+            p.add(saw(rt + 12, 0.42 * p.sb, nh=12, attack=0.005, release=0.05, detune=0.002), b0 + s * 0.5, 0.75)
+        p.chord(saw, [m + 12 for m in ch], b0, 4 * p.sb, 0.22, nh=10, attack=0.4, release=0.8, spread=1.0)
+        for s in range(4):
+            p.add(K, b0 + s, 0.8)
+        p.add(S, b0 + 1, 0.6)
+        p.add(S, b0 + 3, 0.6)
+        for s in range(8):
+            p.add(H, b0 + s * 0.5 + 0.5 * 0, 0.15, -0.3)
+        if bar >= 8:
+            for s, a in enumerate(arp):
+                p.add(square(ch[a] + 24, 0.4 * p.sb, duty_soft=0.6), b0 + s * 0.5, 0.35, 0.3 * (-1) ** s)
+    return p.bitir(hi=9000, drive=1.3)
+
+
+def _chiptune():
+    p = Parca(140, 16, 144)
+    prog = [48, 43, 45, 41]                                       # C G Am F
+    mel = [[72, 76, 79, 76, 72, 76, 79, 84], [74, 79, 83, 79, 74, 79, 83, 86],
+           [72, 76, 81, 76, 72, 76, 81, 84], [72, 77, 81, 77, 72, 77, 81, 84]]
+    lead = [[84, None, 83, 81, 79, None, 76, None], [79, None, 81, 83, 86, None, 83, None],
+            [81, None, 79, 76, 72, None, 76, 79], [77, 79, 81, None, 79, None, None, None]]
+    KN, SN, HN = noise_hit(0.12, 60, 900, 22), noise_hit(0.12, 1500, 8000, 23), noise_hit(0.04, 7000, None, 24)
+    for bar in range(16):
+        b0 = bar * 4
+        rt = prog[bar % 4]
+        for s in range(8):
+            p.add(square(rt - 12 + (12 if s % 2 else 0), 0.45 * p.sb), b0 + s * 0.5, 0.6)
+            p.add(HN, b0 + s * 0.5, 0.35, 0.3)
+        for s, m in enumerate(mel[bar % 4]):
+            p.add(square(m, 0.22 * p.sb, duty_soft=0.4), b0 + s * 0.5, 0.25, -0.3)
+        p.add(KN, b0, 0.9)
+        p.add(KN, b0 + 2, 0.9)
+        p.add(SN, b0 + 1, 0.6)
+        p.add(SN, b0 + 3, 0.6)
+        if bar >= 8:
+            for s, m in enumerate(lead[bar % 4]):
+                if m:
+                    p.add(square(m + 12, 0.45 * p.sb, 0.9), b0 + s * 0.5, 0.35, 0.1)
+    return p.bitir(hi=10000, drive=1.2)
+
+
+def _drill():
+    p = Parca(142, 16, 155)
+    roots = [37, 36, 34, 32]                                      # C#m vb. karanlık
+    K, S, H = kick(120, 44, 0.2), clap(25), hat(seed=26)
+    mel = [73, 76, 75, 73, 71, 73, 68, None]
+    for bar in range(16):
+        b0 = bar * 4
+        rt, nx = roots[bar % 4], roots[(bar + 1) % 4]
+        p.add(K, b0, 0.9)
+        p.add(K, b0 + 2.5, 0.75)
+        p.add(k808_slide(rt, rt + 5, 1.5 * p.sb), b0, 0.8)
+        p.add(k808_slide(rt + 5, nx, 1.4 * p.sb, 0.7), b0 + 2.5, 0.75)
+        p.add(S, b0 + 1, 0.7)
+        p.add(S, b0 + 3.5, 0.6)
+        for s in range(12):
+            if s % 3 != 2 or bar % 2:
+                p.add(H, b0 + s / 3, 0.25 if s % 3 else 0.32, 0.3)
+        if bar >= 4:
+            for s, m in enumerate(mel):
+                if m:
+                    p.add(bell(m - (1 if bar % 4 == 2 else 0), 0.45), b0 + s * 0.5, 0.35, -0.25)
+        if bar >= 8:
+            p.chord(saw, [rt + 24, rt + 27, rt + 31], b0, 4 * p.sb, 0.12, nh=6, attack=0.8)
+    return p.bitir(drive=1.5)
+
+
+def _tropikal():
+    p = Parca(105, 16, 166)
+    prog = [[60, 64, 67, 71], [57, 60, 64, 67], [53, 57, 60, 64], [55, 59, 62, 65]]   # Cmaj7 Am7 Fmaj7 G7
+    roots = [36, 33, 29, 31]
+    K, C, SH = kick(120, 52, 0.2, 0.08), clap(27), shaker(28)
+    mel = [[79, 76, None, 79, 81, None, 79, 76], [76, None, 72, 76, 79, None, 76, None],
+           [77, 76, None, 72, 74, None, 72, None], [74, None, 71, 74, 77, 79, None, None]]
+    for bar in range(16):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        for s in range(4):
+            p.add(K, b0 + s, 0.65)
+            p.chord(rhodes, ch, b0 + s + 0.5, 0.4 * p.sb, 0.35)
+        p.add(C, b0 + 1, 0.45)
+        p.add(C, b0 + 3, 0.45)
+        for s in range(8):
+            p.add(SH, b0 + s * 0.5 + 0.25, 0.25, 0.35)
+        for k in (0, 1.5, 2.5):
+            p.add(bass(rt + 12, 0.45 * p.sb, bright=0.2), b0 + k, 0.55)
+        if bar >= 4:
+            for s, m in enumerate(mel[bar % 4]):
+                if m:
+                    p.add(marimba(m, 0.5), b0 + s * 0.5, 0.55, 0.15)
+                    if bar >= 8:
+                        p.add(marimba(m - 12, 0.5), b0 + s * 0.5, 0.3, -0.25)
+    return p.bitir(drive=1.15)
+
+
 KUTUPHANE = {
     "trap": ("Trap beat", "Sert, modern (140 BPM)", _trap),
     "lofi": ("Lo-fi", "Sakin, sıcak, vlog (80 BPM)", _lofi),
@@ -441,11 +696,23 @@ KUTUPHANE = {
     "eglenceli": ("Eğlenceli", "Neşeli, vlog, komik (118 BPM)", _eglenceli),
     "house": ("House", "Dans, enerjik (124 BPM)", _house),
     "duygusal": ("Duygusal", "Piyano, hüzünlü (72 BPM)", _duygusal),
+    "phonk": ("Phonk", "Drift / araba editi, inek zili (130 BPM)", _phonk),
+    "reggaeton": ("Reggaeton", "Latin, dans, yaz (95 BPM)", _reggaeton),
+    "akustik": ("Akustik gitar", "Doğal, samimi, vlog (100 BPM)", _akustik),
+    "motivasyon": ("Motivasyon", "Yükselen, ilham verici (120 BPM)", _motivasyon),
+    "retro": ("Retro synthwave", "80'ler, gece, neon (110 BPM)", _retro),
+    "chiptune": ("8-bit oyun", "Oyun, retro, eğlenceli (140 BPM)", _chiptune),
+    "drill": ("Drill", "Karanlık, kaymalı 808 (142 BPM)", _drill),
+    "tropikal": ("Tropikal", "Yaz, plaj, marimba (105 BPM)", _tropikal),
 }
 ESANLAM = {"trap": ("trap", "rap", "hiphop", "hip hop", "sert"), "lofi": ("lofi", "lo-fi", "lo fi", "sakin", "chill", "rahat"),
            "epik": ("epik", "epic", "sinematik", "film muzigi", "guclu"), "gerilim": ("gerilim", "korku", "gizem", "gerginlik", "suspense"),
            "eglenceli": ("eglenceli", "nese", "komik", "mutlu", "vlog muzigi"), "house": ("house", "dans", "edm", "parti", "enerjik"),
-           "duygusal": ("duygusal", "huzunlu", "piyano", "romantik", "duygu")}
+           "duygusal": ("duygusal", "huzunlu", "piyano", "romantik", "duygu"),
+           "phonk": ("phonk", "drift", "araba edit", "fonk"), "reggaeton": ("reggaeton", "regaton", "latin", "dembow"),
+           "akustik": ("akustik", "gitar", "acoustic"), "motivasyon": ("motivasyon", "motive", "ilham", "basari muzigi", "spor muzigi"),
+           "retro": ("retro", "synthwave", "80ler", "80'ler", "neon muzik"), "chiptune": ("8 bit", "8-bit", "8bit", "oyun muzigi", "chiptune", "atari"),
+           "drill": ("drill",), "tropikal": ("tropikal", "tropical", "plaj", "yaz muzigi", "marimba")}
 
 
 def _write(path, x):
@@ -495,8 +762,9 @@ def catalog():
 
 
 def find(t):
-    """Normalleştirilmiş metinde geçen kütüphane stili."""
-    for k, words in ESANLAM.items():
+    """Normalleştirilmiş metinde geçen kütüphane stili (özel türler genel kelimelerden önce)."""
+    order = ["phonk", "reggaeton", "drill", "chiptune", "retro", "tropikal", "akustik", "motivasyon"]
+    for k, words in sorted(ESANLAM.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99):
         if any(w in t for w in words):
             return k
     return None

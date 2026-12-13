@@ -2,6 +2,7 @@
 
 Çalıştır:  python app.py   (seçenekler: --tarayici, --sunucu)
 """
+import copy
 import os
 import socket
 import subprocess
@@ -67,13 +68,22 @@ def start_job(kind, fn, stil_id=None, ad=None):
                 job["durum"], job["mesaj"] = "iptal", "İptal edildi"
                 return
             job["durum"] = "calisiyor"
+            media.current.job = job
             try:
-                job["sonuc"] = fn(progress, log)
+                res = fn(progress, log)
+                if job.get("iptal"):
+                    raise media.Iptal("İşlem durduruldu.")
+                job["sonuc"] = res
                 job["durum"], job["yuzde"] = "bitti", 100
             except Exception as e:
-                traceback.print_exc()
-                job["durum"], job["hata"] = "hata", str(e)[-1500:]
-                job["mesaj"] = "Hata oluştu"
+                if job.get("iptal"):
+                    job["durum"], job["mesaj"] = "iptal", "Durduruldu"
+                else:
+                    traceback.print_exc()
+                    job["durum"], job["hata"] = "hata", str(e)[-1500:]
+                    job["mesaj"] = "Hata oluştu"
+            finally:
+                media.current.job = None
 
     threading.Thread(target=runner, daemon=True).start()
     return job
@@ -616,6 +626,27 @@ def edit_undo():
     return jsonify({**_edit_payload(rel, d), "etiket": label})
 
 
+def _persist_placement(rel, before, st):
+    """Takip sırasında otomatik yerleştirilen sansür kutularını projeye yazar (bir daha aranmasın)."""
+    ch = [i for i, (b, x) in enumerate(zip(before, st["sansurler"])) if b.get("oto") and not x.get("oto")]
+    if not ch:
+        return {}
+    out = {str(i): {k: st["sansurler"][i][k] for k in ("x", "y", "w", "h")} for i in ch}
+    try:
+        d = editor.load(rel)["durum"]
+        cur = d["sansurler"]
+        ok = False
+        for i in ch:
+            if i < len(cur) and cur[i].get("oto") and all(cur[i].get(k) == before[i].get(k) for k in ("bas", "son", "ad")):
+                cur[i].update(out[str(i)], oto=False)
+                ok = True
+        if ok:
+            editor.save(rel, d, "Sansür kutuları nesnelere yerleştirildi")
+    except Exception:
+        traceback.print_exc()
+    return out
+
+
 def _edit_job(rel, preview, formatlar=None, kalite=None, tur=None, ad=None):
     if not media.ffmpeg_ready() and addons.STATUS.get("ffmpeg", {}).get("durum") == "indiriliyor":
         raise RuntimeError("FFmpeg daha iniyor, birkaç saniye sonra tekrar dene.")
@@ -624,9 +655,12 @@ def _edit_job(rel, preview, formatlar=None, kalite=None, tur=None, ad=None):
         raise RuntimeError("Projede hiç klip yok. Soldaki videolardan ＋ ile ekle.")
     formatlar = [f for f in (formatlar or []) if f in editor.ORANLAR]
 
+    before = copy.deepcopy(st["sansurler"])
+
     def work(progress, log):
         if not formatlar or preview:
             out, total = editor.render(st, preview, progress, log, kalite=kalite)
+            _persist_placement(rel, before, st)
             return {"cikti": _rel(out), "ad": out.name, "sure": round(total, 2), "onizleme": preview}
         outs = []
         n = len(formatlar)
@@ -634,6 +668,7 @@ def _edit_job(rel, preview, formatlar=None, kalite=None, tur=None, ad=None):
             def prog(p, m, k=k, f=f):
                 progress((k * 100 + p) / n, f"[{k + 1}/{n} · {f}] {m}")
             out, total = editor.render(st, False, prog, log, oran=f, kalite=kalite, ad_eki=f"_{editor.ORAN_EK[f]}")
+            _persist_placement(rel, before, st)
             outs.append(out)
             log(f"Kaydedildi: {out.name}")
         progress(100, f"Bitti: {len(outs)} video kaydedildi")
@@ -769,10 +804,14 @@ def edit_censor_track():
     if not st["klipler"] or not any(x["takip"] for x in st["sansurler"]):
         return jsonify({"hata": "Takip edilen sansür kutusu yok."}), 400
 
+    before = copy.deepcopy(st["sansurler"])
+
     def work(progress, log):
         from studio import sansur_iz
-        progress(10, "Sansür kutuları nesneyi takip ediyor...")
-        return {"iz": {str(i): p for i, p in sansur_iz.tracks(st, editor.clip_infos(st), log).items()}, "sansur_iz": True}
+        progress(10, "Sansür kutuları nesneyi buluyor ve takip ediyor...")
+        iz = {str(i): p for i, p in sansur_iz.tracks(st, editor.clip_infos(st), log).items()}
+        return {"iz": iz, "kutular": _persist_placement(rel, before, st), "yerlesim": st.get("_yerlesim", ""),
+                "sansur_iz": True}
     return jsonify(start_job("sansur_iz", work))
 
 
@@ -840,6 +879,20 @@ def queue_cancel():
     elif jid in KUYRUK and j and j["durum"] in ("bitti", "hata", "iptal"):
         KUYRUK.remove(jid)
     return jsonify({"kuyruk": _queue()})
+
+
+@app.post("/api/isler/durdur")
+def jobs_stop():
+    """Ayarlar › Tüm işlemleri durdur: sıradakiler iptal, çalışanlar kesilir."""
+    n = 0
+    for j in list(JOBS.values()):
+        if j["durum"] in ("bekliyor", "calisiyor"):
+            j["iptal"] = True
+            n += 1
+            if j["durum"] == "bekliyor":
+                j["durum"], j["mesaj"] = "iptal", "Durduruldu"
+    media.kill_all()
+    return jsonify({"durdurulan": n, "kuyruk": _queue()})
 
 
 @app.post("/api/donanim/denetle")

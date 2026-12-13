@@ -558,15 +558,29 @@ function watchJob(job, title, onDone) {
   setBusy(true);
   jobTimer = setInterval(async () => {
     const j = await api(`/api/job/${job.id}`);
-    showJob(title, j.mesaj, j.yuzde, j.durum === "hata");
-    if (j.durum === "bitti" || j.durum === "hata") {
+    showJob(title, j.mesaj, j.yuzde, j.durum === "hata" || j.durum === "iptal");
+    if (j.durum === "bitti" || j.durum === "hata" || j.durum === "iptal") {
       clearInterval(jobTimer);
       setBusy(false);
+      if (j.durum === "iptal") { hideJob(1500, "Durduruldu"); return; }
       if (j.durum === "hata") { addMsg("bot", "⚠️ " + j.hata); hideJob(6000); setTab("asistan"); }
       else { hideJob(2500); onDone && onDone(j.sonuc); }
     }
   }, 700);
 }
+async function stopAll() {
+  try {
+    const r = await api("/api/isler/durdur", {});
+    clearInterval(jobTimer); setBusy(false);
+    hideJob(1200, "Durduruldu");
+    S.kuyruk = r.kuyruk; try { renderQueue(); } catch (e) {}
+    const msg = r.durdurulan ? `⏹ ${r.durdurulan} işlem durduruldu. Sıradaki işler iptal edildi.` : "Çalışan ya da sırada bekleyen işlem yoktu.";
+    addMsg("bot", msg);
+    if ($("#stopText")) $("#stopText").textContent = msg.replace("⏹ ", "");
+  } catch (e) { addMsg("bot", "⚠️ " + e.message); }
+}
+$("#btnStopAll").onclick = stopAll;
+$("#btnJobStop").onclick = stopAll;
 function setBusy(b) { S.busy = b; ["#btnRender", "#btnRenderPrev", "#btnLearn", "#btnPlanNew", "#btnRenderPlan", "#btnBatch", "#btnCapGen", "#btnEdSave", "#btnEdPrev"].forEach(s => $(s).disabled = b); }
 async function onRendered(res) {
   addMsg("bot", `✅ Edit hazır: ${res.ad}`);
@@ -859,7 +873,7 @@ S.gClosed = new Set(JSON.parse(localStorage.getItem("gKapali") || '["solma","gor
 async function loadCat() { try { S.cat = await api("/api/sfx"); if (S.edit && S.mode === "duzenle") { renderEdInspector(); drawLayers(); } } catch (e) { S.cat = null; } }
 const MOMENTARY = {sallanma: 1, zoom_vurus: 1, flas: 1, glitch: 1};
 const VFX_ICON = {sallanma: "📳", zoom_vurus: "💥", flas: "⚡", glitch: "▦", rgb: "🌈", bulanik: "🌫", siyah_beyaz: "◑", negatif: "🔄", film: "🎞", parlama: "✨"};
-const SFX_ICON = {"Geçiş": "💨", "Vurgu": "🔔", "Darbe": "💥", "Komik": "😂", "Diğer": "🎚"};
+const SFX_ICON = {"Geçiş": "💨", "Vurgu": "🔔", "Darbe": "💥", "Komik": "😂", "Ortam": "🌿", "Diğer": "🎚"};
 const KONUM_OPT = [["sag_ust", "Sağ üst"], ["sol_ust", "Sol üst"], ["sag_alt", "Sağ alt"], ["sol_alt", "Sol alt"], ["orta", "Orta"], ["tam", "Tam ekran"]];
 const RENK_OPT = [["beyaz", "Beyaz"], ["sari", "Sarı"], ["kirmizi", "Kırmızı"], ["#2E9BFF", "Mavi"], ["yesil", "Yeşil"], ["pembe", "Pembe"], ["turuncu", "Turuncu"]];
 const colorOpts = v => RENK_OPT.some(o => o[0] === v) || !v ? RENK_OPT : [...RENK_OPT, [v, v]];
@@ -991,7 +1005,7 @@ function renderEdInspector() {
       <label class="chk full"><input type="checkbox" id="tSes"> Çıkarken "pop" sesi</label>
       <button class="accent full" id="btnAddText">＋ Oynatıcıdaki ana (${fmtT(simdiOut())}) ekle</button></div>`, "yaziekle");
     if (d.yazilar.length) html += grp(`🅣 Yazılar <span class="cnt">${d.yazilar.length}</span>`, d.yazilar.map((y, i) => `<div class="txt-row"><span class="grow">"${esc(y.metin.slice(0, 20))}" <span class="hint">${fmtT(y.bas)}${y.son ? "–" + fmtT(y.son) : "→"}</span></span>
-      <select data-k="yazilar.${i}.konum" title="Konum">${optList(Object.entries(cat.yazi_konumlari || {orta: "orta"}), y.konum)}</select>
+      <select data-k="yazilar.${i}.konum" title="Konum (canlı önizlemede yazıyı sürükleyerek her yere taşıyabilirsin)">${y.x >= 0 || y.y >= 0 ? `<option value="${y.konum}" selected>✋ Serbest</option>` : ""}${optList(Object.entries(cat.yazi_konumlari || {orta: "orta"}), y.x >= 0 || y.y >= 0 ? "" : y.konum)}</select>
       <select data-k="yazilar.${i}.animasyon" title="Animasyon">${optList(anims, y.animasyon)}</select><button class="ghost sm x" data-ydel="${i}" title="Sil">✕</button></div>`).join(""), "yazilar");
     html += grp("😀 Çıkartma & emoji", `<div class="stk-grid">${(cat.cikartmalar || []).filter(s => s.anahtar !== "abone").map(s => `<button class="stk" data-stk="${s.anahtar}" title="${esc(s.ad)}${s.metinli ? " (yazılı)" : ""}"><img loading="lazy" src="/api/cikartma?ad=${s.anahtar}&px=72" alt=""></button>`).join("")}</div>
       <div class="row gap12 pos-row">${posGrid("stk", S.pg.stk)}<div class="grow col gap6">
@@ -1029,8 +1043,8 @@ function renderEdInspector() {
     const cs = d.sansurler || [], stip = Object.entries(cat.sansur_tipleri || {bulanik: "Bulanık", piksel: "Pikselli", siyah: "Siyah bant"});
     html += grp(`🙈 Sansür (yüz, plaka, ekran) ${cs.length ? `<span class="cnt">${cs.length}</span>` : ""}`, `<div class="chips">${stip.map(([k, l]) => `<button class="chip ${k === (S.csTip || "bulanik") ? "on" : ""}" data-cstip="${k}">${l}</button>`).join("")}</div>
       <div class="row gap6 cs-add"><input type="number" id="csSn" min="0.5" step="0.5" value="${S.csSn || 3}" title="Süre (sn)"><span class="hint">sn</span><button class="accent sm" data-cs-add="1">＋ ${fmtT(simdiOut())} anına sansür ekle</button></div>
-      ${cs.map((x, i) => `<div class="cs-row"><span class="grow">🙈 ${fmtT(x.bas)}–${fmtT(x.son)}</span><select data-k="sansurler.${i}.tip">${optList(stip, x.tip)}</select><button class="ghost sm ${x.takip ? "on" : ""}" data-cstakip="${i}" title="${x.takip ? "Kutu nesneyi takip ediyor (kapatmak için tıkla)" : "Kutu sabit (nesneyi takip etsin diye tıkla)"}">🎯</button><button class="ghost sm" data-csgo="${i}" title="Canlı önizlemede göster ve düzenle">✥</button><button class="ghost sm x" data-csdel="${i}">✕</button></div>`).join("")}
-      <div class="hint">⚡ Canlı önizlemede nesnenin göründüğü bir anda kutuyu nesnenin üstüne sürükle, köşesinden boyutlandır. 🎯 açıkken kutu nesneyi video boyunca kendisi takip eder. Süresini alttaki şeritte değiştir.</div>`, "sansur");
+      ${cs.map((x, i) => `<div class="cs-row"><span class="grow">🙈 ${x.ad ? `<b>${esc(x.ad)}</b> ` : ""}<span class="hint">${fmtT(x.bas)}–${fmtT(x.son)}${x.oto ? " · yerleştirilecek" : ""}</span></span><select data-k="sansurler.${i}.tip">${optList(stip, x.tip)}</select><button class="ghost sm ${x.takip ? "on" : ""}" data-cstakip="${i}" title="${x.takip ? "Kutu nesneyi takip ediyor (kapatmak için tıkla)" : "Kutu sabit (nesneyi takip etsin diye tıkla)"}">🎯</button><button class="ghost sm" data-csgo="${i}" title="Canlı önizlemede göster ve düzenle">✥</button><button class="ghost sm" data-csdraw="${i}" title="Canlı önizlemede bu kutuyu nesnenin etrafına yeniden çiz">✏</button><button class="ghost sm x" data-csdel="${i}">✕</button></div>`).join("")}
+      <div class="hint">⚡ Canlı önizlemede ✏ ile nesnenin etrafına kutu çiz (ya da kutuyu sürükle, köşesinden boyutlandır). 🎯 açıkken kutu nesneyi video boyunca kendisi takip eder. Süresini alttaki şeritte değiştir.</div>`, "sansur");
     const gor = (S.state.klasorler.gorsel || {dosyalar: []}).dosyalar;
     const vids = S.state.klasorler.ham.dosyalar;
     const lyFiles = [...gor.map(f => [f.yol, (f.resim ? "🖼 " : "🎬 ") + f.ad]), ...vids.map(f => [f.yol, "🎞 " + f.ad])];
@@ -1336,6 +1350,8 @@ $("#edInspector").addEventListener("input", e => {
   let v = el.type === "checkbox" ? el.checked : el.value;
   if (el.type === "range") v = parseFloat(v);
   setP(ed(), k, v);
+  const km = /^(yazilar|cikartmalar)\.(\d+)\.konum$/.exec(k);       // hazır konum seçilince serbest konum sıfırlanır
+  if (km) { const it = ed()[km[1]][+km[2]]; if (it) { it.x = -1; it.y = -1; } }
   edQueueSave();
 });
 function edGecisZamanlari() { return S.edit.klipler.slice(1).map(c => +(c.bas + (c.gecis_suresi || 0) / 2).toFixed(2)); }
@@ -1433,6 +1449,8 @@ $("#edInspector").addEventListener("click", async e => {
   }
   const ctk = e.target.closest("[data-cstakip]");
   if (ctk) { const x = ed().sansurler[+ctk.dataset.cstakip]; x.takip = !x.takip; return edQueueSave(x.takip ? "Sansür: nesneyi takip et" : "Sansür: sabit kutu"); }
+  const cdr = e.target.closest("[data-csdraw]");
+  if (cdr) { const i = +cdr.dataset.csdraw, x = ed().sansurler[i]; if (!(window.LIVE && LIVE.on)) lvStart(x ? (x.an ?? x.bas) + 0.01 : null); return lvDrawStart(i); }
   const cg = e.target.closest("[data-csgo]");
   if (cg) { const x = ed().sansurler[+cg.dataset.csgo]; return lvStart(x ? (x.an ?? x.bas) + 0.01 : null); }
   const cd = e.target.closest("[data-csdel]");

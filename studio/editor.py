@@ -47,7 +47,7 @@ DEFAULT = {
     "renk": {"filtre": "yok", "parlaklik": 0.0, "kontrast": 1.0, "doygunluk": 1.0, "sicaklik": 6500,
              "vinyet": False, "keskinlik": 0.0, "lut": "", "lut_guc": 1.0},
     "renk_esitle": False,                      # klipler arası renk eşitleme (ilk klip referans)
-    "ses": {"seviye": 1.0, "sessiz": False, "gurultu_azalt": False, "normalle": False, "ducking": False,
+    "ses": {"seviye": 1.0, "sessiz": False, "gurultu_azalt": False, "normalle": False, "ducking": True,
             "efekt": "yok", "netlik": False},
     "ses_anahtar": [],                         # ses seviyesi anahtar kareleri: [{"zaman","seviye"}] (çıktı zamanı)
     "muzik": {"dosya": "", "seviye": 0.5},
@@ -64,7 +64,7 @@ DEFAULT = {
     "cikis": {"kalite": "normal"},             # taslak / normal / yuksek
     "cikartmalar": [],                         # [{"ad","bas","son","konum","x","y","boyut","animasyon","metin"}]
     "ilerleme": {"aktif": False, "konum": "alt", "renk": "kirmizi", "kalinlik": 10},
-    "sansurler": [],                           # [{"bas","son","x","y","w","h","tip","takip","an"}] x,y,w,h: 0-1 (çıktıya göre)
+    "sansurler": [],                           # [{"bas","son","x","y","w","h","tip","takip","an","oto","ad"}] x,y,w,h: 0-1 (çıktıya göre)
                                                # takip: kutu nesneyi izler; an: x,y'nin doğru olduğu an
 }
 CLIP_KEYS = ("kes", "silinenler", "hiz", "ters")      # eski tek videolu projelerde üst düzeyde dururdu
@@ -304,7 +304,8 @@ def normalize(st, kaynak=None):
         sn.append({"bas": b, "son": son if son > b + 0.05 else round(b + 3, 2),
                    "x": round(_clamp(x.get("x"), 0, 1 - w, 0.5 - w / 2), 4), "y": round(_clamp(x.get("y"), 0, 1 - h, 0.4), 4),
                    "w": w, "h": h, "tip": x.get("tip") if x.get("tip") in SANSUR_TIP else "bulanik",
-                   "takip": bool(x.get("takip", False))})
+                   "takip": bool(x.get("takip", False)), "oto": bool(x.get("oto", False)),
+                   "ad": str(x.get("ad") or "")[:60]})
         e = sn[-1]
         e["an"] = round(_clamp(x.get("an"), e["bas"], e["son"], e["bas"]), 2)
     d["sansurler"] = sorted(sn, key=lambda x: x["bas"])[:20]
@@ -338,7 +339,7 @@ def json_schema():
         "ses_anahtar": {"type": "array", "items": obj({"zaman": num, "seviye": num})},
         "sansurler": {"type": "array", "items": obj({"bas": num, "son": num, "x": num, "y": num, "w": num, "h": num,
                                                      "tip": {"type": "string", "enum": SANSUR_TIP}, "takip": boolean,
-                                                     "an": num})},
+                                                     "an": num, "oto": boolean, "ad": string})},
         "muzik": obj({"dosya": string, "seviye": num}),
         "yazilar": {"type": "array", "items": obj({"metin": string, "bas": num, "son": num,
                                                    "konum": {"type": "string", "enum": YAZI_KONUM}, "x": num, "y": num,
@@ -388,10 +389,13 @@ def load(rel):
             d["durum"] = normalize(d.get("durum"), rel)
             for h in d.get("geri", []) + d.get("ileri", []):
                 h["durum"] = normalize(h["durum"], rel)
+            if d.get("v", 0) < 36:                   # 3.6: konuşmada müziği kısma varsayılan olarak açık
+                d["durum"]["ses"]["ducking"] = True
+                d["v"] = 36
             return d
         except Exception:
             pass
-    return {"kaynak": rel, "durum": normalize({"klipler": [rel]}), "geri": [], "ileri": []}
+    return {"kaynak": rel, "durum": normalize({"klipler": [rel]}), "geri": [], "ileri": [], "v": 36}
 
 
 def _write(d):
@@ -753,8 +757,8 @@ def summary(st):
         out.append({"anahtar": "altyazi", "metin": "💬 Otomatik altyazı"})
     if s["normalle"]:
         out.append({"anahtar": "ses.normalle", "metin": "📶 Ses seviyesi dengelendi"})
-    if s["ducking"]:
-        out.append({"anahtar": "ses.ducking", "metin": "🎚 Konuşmada müzik kısılır"})
+    if not s["ducking"] and st["muzik"]["dosya"]:
+        out.append({"anahtar": "ses.ducking", "metin": "🎚 Konuşmada müzik kısılmıyor"})
     if s["efekt"] != "yok":
         out.append({"anahtar": "ses.efekt", "metin": f"🎙 Ses efekti: {SES_EFEKT_AD[s['efekt']]}"})
     for i, e in enumerate(st["efektler"]):
@@ -901,13 +905,17 @@ def _run_progress(args, total, progress, lo, hi, label):
     cmd = [media.ffmpeg_bin(), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
            *[str(a) for a in args]]
     errf = tempfile.TemporaryFile()
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, creationflags=media._NOWIN)
-    for line in p.stdout:
-        m = re.match(rb"out_time_(?:us|ms)=(\d+)", line)
-        if m and total > 0:
-            t = int(m[1]) / 1e6
-            progress(lo + (hi - lo) * min(1.0, t / total), f"{label} %{min(100, round(100 * t / total))}")
-    p.wait()
+    p = media.popen(cmd, stdout=subprocess.PIPE, stderr=errf)
+    try:
+        for line in p.stdout:
+            m = re.match(rb"out_time_(?:us|ms)=(\d+)", line)
+            if m and total > 0:
+                t = int(m[1]) / 1e6
+                progress(lo + (hi - lo) * min(1.0, t / total), f"{label} %{min(100, round(100 * t / total))}")
+        p.wait()
+    finally:
+        media.forget(p)
+    media.check_cancel()
     if p.returncode != 0:
         errf.seek(0)
         err = errf.read().decode("utf-8", "replace")[-2500:]
@@ -1558,7 +1566,8 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
         mus = "[mus]"
         if st["ses"]["ducking"] and lv > 0:
             g.append(f"{a}asplit=2[aod][aosc]")
-            g.append("[mus][aosc]sidechaincompress=threshold=0.025:ratio=9:attack=20:release=450:makeup=1[musd]")
+            g.append("[mus][aosc]sidechaincompress=threshold=0.012:ratio=5:attack=15:release=800:makeup=1:knee=3"
+                     ":detection=rms:level_sc=2[musd]")
             a, mus = "[aod]", "[musd]"
         g.append(f"{a}{mus}amix=inputs=2:duration=first:normalize=0[am]")
         a = "[am]"
@@ -1607,7 +1616,8 @@ def _censor(g, v, st, total, W, H):
         path = (st.get("_iz") or {}).get(i)
         if path:                                       # nesneyi takip eden kutu
             from . import sansur_iz
-            X, Y = (f"'{sansur_iz.expr(path, 'x', w, W, a, b)}'", f"'{sansur_iz.expr(path, 'y', h, H, a, b)}'")
+            stp = 0.125 if b - a <= 90 else 0.25 if b - a <= 600 else 0.5
+            X, Y = (f"'{sansur_iz.expr(path, 'x', w, W, a, b, stp)}'", f"'{sansur_iz.expr(path, 'y', h, H, a, b, stp)}'")
             k = 14 if x["tip"] == "piksel" else 10
             sw, sh = max(2, _even(w / k)), max(2, _even(h / k))
             fx = ("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if x["tip"] == "siyah" else
@@ -1738,6 +1748,7 @@ ORAN_EK = {"9:16": "dikey", "16:9": "yatay", "1:1": "kare", "4:5": "4x5", "oriji
 
 
 def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, kalite=None, ad_eki=""):
+    orig = st
     st = normalize(st)
     if oran:
         st["format"]["oran"] = oran
@@ -1775,6 +1786,12 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
             try:
                 from . import sansur_iz
                 st["_iz"] = sansur_iz.tracks(st, infos, log)
+                for x in st["sansurler"]:                  # otomatik yerleşen kutular çağırana da yansısın (projeye yazılır)
+                    for o in orig.get("sansurler") or []:
+                        if o.get("oto") and not x["oto"] and all(o.get(k) == x[k] for k in ("bas", "son", "ad")):
+                            o.update({k: x[k] for k in ("x", "y", "w", "h")}, oto=False)
+                if st.get("_yerlesim") is not None:
+                    orig["_yerlesim"] = st["_yerlesim"]
             except Exception as e:
                 log(f"Sansür takibi yapılamadı, kutular sabit kalacak: {str(e)[:300]}")
         args, graph, total, W, H, fps, _, extra = build_args(st, infos, preview, tmp, music, cap)
@@ -1798,19 +1815,31 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
         hw = donanim.encoder()
         base_args = args + [media.filter_script_option(), gfile, "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}"]
         tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
-        cpu = ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p"]
+        cpu = donanim.cpu_args(preset, crf)
+        safe = ["-c:v", "mpeg4", "-q:v", "3", "-pix_fmt", "yuv420p"]
         label = "Önizleme hazırlanıyor" if preview else "Video kaydediliyor"
         try:
             if hw:
                 try:
                     _run_progress(base_args + donanim.video_args(hw, crf, preview) + tail, total, progress, 10, 99,
                                   label + f" ({donanim.label(hw)})")
+                except media.Iptal:
+                    raise
                 except Exception as e:
                     donanim.mark_failed(hw)
                     log(f"Ekran kartı kodlayıcısı çalışmadı, işlemciyle devam ediliyor. ({str(e)[-160:]})")
                     _run_progress(base_args + cpu + tail, total, progress, 10, 99, label)
             else:
-                _run_progress(base_args + cpu + tail, total, progress, 10, 99, label)
+                try:
+                    _run_progress(base_args + cpu + tail, total, progress, 10, 99, label)
+                except media.Iptal:
+                    raise
+                except Exception as e:
+                    if cpu[1] == "mpeg4" or not re.search(r"(?i)encoder|codec|libx264|preset|crf|Error (opening|while opening)",
+                                                          str(e)):
+                        raise
+                    log(f"İşlemci kodlayıcısı açılamadı, uyumlu kodlayıcıyla tekrar deneniyor. ({str(e)[-160:]})")
+                    _run_progress(base_args + safe + tail, total, progress, 10, 99, label)
         except Exception:
             out.unlink(missing_ok=True)
             raise
