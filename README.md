@@ -42,6 +42,7 @@ menüsüne **Gorildev Edit** kısayolu gelir. Python kurman gerekmez.
 | `4_Ciktilar` | Bitmiş editler (yanında her editin plan dosyası da durur) |
 | `5_Gorseller` | Resimler, logolar (şeffaf PNG) ve yeşil ekran videoları |
 | `6_Ses_Efektleri` | Kendi ses efektlerin (mp3/wav). 25 hazır efekt zaten uygulamada var. |
+| `7_LUT` | Kendi renk paketlerin (`.cube` LUT dosyaları). 7 hazır LUT zaten uygulamada var. |
 
 Dosyaları sürükleyip bırakabilir, **＋** ile ekleyebilir ya da **📂** ile klasörü açıp kopyalayabilirsin.
 
@@ -160,10 +161,33 @@ Komutla da olur: "sağ üste kalp emojisi koy", "5. saniyede abone ol animasyonu
 "ilerleme çubuğu ekle", "altyazıyı kutulu yap", "altyazıda 'selem' yerine 'selam' yaz", "ilk klibe hız rampası",
 "lofi müzik koy", "tiktok şablonu uygula", "'İNANILMAZ' başlıklı kapak yap".
 
-Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **Boşluk** oynat/durdur, **← →** 1 sn
+Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** canlı önizleme, **Boşluk** oynat/durdur, **← →** 1 sn
 (Shift ile 5 sn), **I / O** başlangıç/bitiş, **A** silme başı, **B** A'dan buraya sil, **P** önizle, **Ctrl+S** kaydet,
 **Ctrl+Z / Ctrl+Y** geri/ileri al, **1–6** panel sekmeleri, **Delete** şeritte seçili öğeyi sil, **/** komut kutusu,
 **?** kısayol listesi.
+
+### 3.5 yenilikleri
+
+- **⚡ Canlı önizleme** (düzenleme alanındaki **⚡ Canlı** düğmesi ya da **L**): kaydetmeden, tarayıcıda anında
+  önizleme. Klipler, kesimler, hız, donmuş kare, format, renk, yazılar, çıkartmalar, sansür kutuları, logo, ilerleme
+  çubuğu, müzik ve ses efektleri görünür. Yaklaşıktır; geçişler, LUT'un tam hali ve ses işlemleri için **👁 Önizle**.
+- **🎯 Akıllı kadraj**: Format › Kenarlar › Akıllı kadraj. Yatay videoyu dikeye çevirirken kadraj hareketi ve konuyu
+  takip eder. Komut: "akıllı kadraj", "konuyu takip etsin".
+- **🚀 Ekran kartıyla kaydetme**: NVIDIA, Intel, AMD (ve Mac) kodlayıcıları otomatik bulunur, kaydetme hızlanır.
+  Ayarlar › "Kaydederken ekran kartını kullan". Sorun çıkarsa kendiliğinden işlemciye döner.
+- **✂ Böl / ⏸ Kare dondur / 🔊 klip sesi**: Kurgu sekmesinde, oynatıcıdaki anda. Komut: "burada ikiye böl",
+  "3. saniyede kareyi 2 saniye dondur".
+- **📈 Ses seviyesi eğrisi**: Ses sekmesinde belli anlarda sesi kıs/aç; noktalar katman şeridinde sürüklenir.
+- **🙈 Sansür**: Efekt sekmesi. Bulanık, pikselli ya da siyah bant kutu; yerini canlı önizlemede sürükleyerek ayarla.
+  Komut: "yüzü bulanıklaştır", "4 ile 8 arasını pikselle", "plakayı siyah bantla kapat".
+- **💬 Altyazı**: "✏ Kelimeleri tek tek düzenle" ile yanlış kelimeyi düzelt ya da sil; "📄 SRT dosyası indir" ile
+  YouTube/TikTok'a yüklenecek altyazı dosyası. Komut: "altyazıyı srt olarak indir".
+- **🪝 Hook**: Hızlı sekmesi. Videonun en çarpıcı 2,5 saniyesini başa koyar, flaşla videoya geçer. Komut: "hook ekle".
+- **🎙 Podcast sesi**: Ses sekmesi. Konuşmayı netleştirir, uğultuyu ve sert "s" seslerini azaltır. Komut: "podcast sesi yap".
+- **🎞 LUT ve renk eşitleme**: Kurgu › Renk paketi. 7 hazır LUT (Teal & Orange, Film, Mat, Altın saat, Gece, Canlı,
+  S/B), güç ayarı, kendi `.cube` dosyaların; "klip renklerini eşitle" farklı kameraları birbirine benzetir.
+- **⏳ Kaydetme sırası**: Aktar sekmesi. Projeleri sıraya ekle; sen düzenlemeye devam ederken arka arkaya kaydedilir.
+  Komut: "sıraya ekle".
 
 ## ⬆ Güncellemeler
 

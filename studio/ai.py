@@ -166,6 +166,16 @@ Alanlar:
 - ilerleme: {aktif, konum ust/alt, renk, kalinlik 3–40}: videonun ne kadarının izlendiğini gösteren çubuk.
 - altyazi.stil: klasik, kutu (CapCut tarzı kutulu vurgu), neon, sade. altyazi.emoji: altyazıya otomatik emoji.
   altyazi.duzeltmeler: [{eski, yeni}] yanlış anlaşılan kelimeleri düzeltir (yeni "" ise kelime silinir).
+- klip.seviye: klibin kendi ses seviyesi (0–2, 1 normal). klip.kare >= 0 ise klip "dondurulmuş kare"dir: kaynağın o
+  saniyesindeki tek kare kare_sure saniye boyunca durur (kes/hız alanları kullanılmaz). Klip bölmek, kare dondurmak ve
+  hook (en iyi anı başa koymak) yerel araçlarla yapılır.
+- format.dolgu "takip": akıllı kadraj; dikey/kare çıktıda kadraj konuyu (hareketi, yüzü) otomatik takip eder.
+- renk.lut: renk paketi (LUT). "" = yok, yerleşikler aşağıda listelenir ("yerlesik:..."), ya da kullanıcının .cube dosyası.
+  renk.lut_guc: 0–1 (1 tam). renk_esitle: true ise klipler birbirine renk olarak eşitlenir.
+- ses.netlik: podcast/stüdyo sesi (konuşmayı netleştirir, uğultuyu ve sert "s" seslerini azaltır).
+- ses_anahtar: ses seviyesi anahtar kareleri, ÇIKTI zamanında [{zaman, seviye (0–2)}]; aralar yumuşakça geçer.
+- sansurler: sansür kutuları [{bas, son, x, y, w, h (0–1 arası, sol üst köşe + genişlik/yükseklik), tip bulanik/piksel/siyah}].
+  Yer söylenmezse x 0.35, y 0.3, w 0.3, h 0.22 kullan.
 
 Kurallar: Sadece istenen şeyi değiştir, gerisini olduğu gibi koru. Göreli komutlarda ("ilk 3 saniyeyi sil") mevcut kırpmayı
 hesaba kat. eylem: kullanıcı kaydetmek/dışa aktarmak/bitirmek istiyorsa "kaydet", birden fazla formatta (dikey + yatay +
@@ -176,7 +186,7 @@ Yapamayacağın bir şey istenirse (ör. nesne silme) bunu nazikçe söyle ve en
 
 def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of, gorseller=(), simdi=None):
     """Video Düzenle komutu. Dönüş: (yeni_durum, cevap, eylem, kaynak)."""
-    from . import cikartma, editor, muzik, sfx
+    from . import cikartma, editor, lut, muzik, sfx
     from .edit_commands import parse
     from .edit_extra import intents
     from .local_ai import _norm
@@ -187,7 +197,8 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
     if not available():
         return local()
     it = intents(_norm(command), False)
-    if it["sil"] or it["ozet"] or it["beat"] or it["sablon"] or it["kapak"]:   # analiz / hazır şablon: yerelde
+    if (it["sil"] or it["ozet"] or it["beat"] or it["sablon"] or it["kapak"] or it["bol"] or it["dondur"]
+            or it["hook"] or it["srt"] or it["kuyruk"]):                  # analiz / zaman / iş: yerelde
         return local()
     schema = {"type": "object", "properties": {
         "durum": editor.json_schema(), "cevap": {"type": "string"},
@@ -204,6 +215,7 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
             f"Müzik dosyaları: {json.dumps([str(f) for f in music_files], ensure_ascii=False)}\n"
             f"Hazır müzik kütüphanesi: {json.dumps({m['anahtar']: m['ad'] for m in muzik.catalog()}, ensure_ascii=False)}\n"
             f"Çıkartmalar (anahtar: ad): {json.dumps({c['anahtar']: c['ad'] for c in cikartma.catalog()}, ensure_ascii=False)}\n"
+            f"LUT renk paketleri (değer: ad): {json.dumps({l['anahtar']: l['ad'] for l in lut.catalog()}, ensure_ascii=False)}\n"
             f"Mevcut durum:\n{json.dumps(state, ensure_ascii=False)}\n\n"
             f"Kullanıcının komutu: \"{command}\"\n\nKomutu uygula ve güncel durumun tamamını döndür.")
     try:
@@ -220,6 +232,10 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
         new["sesefektler"] = [e for e in new["sesefektler"] if e["ad"] in sfx_ok]
         if new["gecis_sesi"] not in sfx_ok:
             new["gecis_sesi"] = ""
+        if new["renk"]["lut"] and new["renk"]["lut"] != state["renk"].get("lut") \
+                and new["renk"]["lut"] not in {l["anahtar"] for l in lut.catalog()}:
+            new["renk"]["lut"] = state["renk"].get("lut", "")
+        new["altyazi"]["kelimeler"] = state["altyazi"].get("kelimeler", {})
         return new, out["cevap"], act, "claude"
     except Exception as e:
         return local(f"\n(Claude'a ulaşılamadı, yerel asistan kullanıldı: {str(e)[:120]})")

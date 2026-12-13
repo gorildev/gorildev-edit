@@ -32,6 +32,9 @@ CLIP_DEFAULT = {
     "gecis_suresi": 0.5,
     "hareket": "yok",                          # Ken Burns: yok / yaklas / uzaklas / sola / saga
     "rampa": "yok",                            # hız rampası (velocity): yok / hizlan / yavasla / vurus / ...
+    "seviye": 1.0,                             # bu klibin ses seviyesi
+    "kare": -1.0,                              # >= 0: dondurulmuş kare (kaynaktaki bu an, kare_sure saniye)
+    "kare_sure": 2.0,
 }
 DEFAULT = {
     "klipler": [],
@@ -42,14 +45,17 @@ DEFAULT = {
     "sabitle": False,
     "format": {"oran": "orijinal", "dolgu": "bulanik"},
     "renk": {"filtre": "yok", "parlaklik": 0.0, "kontrast": 1.0, "doygunluk": 1.0, "sicaklik": 6500,
-             "vinyet": False, "keskinlik": 0.0},
+             "vinyet": False, "keskinlik": 0.0, "lut": "", "lut_guc": 1.0},
+    "renk_esitle": False,                      # klipler arası renk eşitleme (ilk klip referans)
     "ses": {"seviye": 1.0, "sessiz": False, "gurultu_azalt": False, "normalle": False, "ducking": False,
-            "efekt": "yok"},
+            "efekt": "yok", "netlik": False},
+    "ses_anahtar": [],                         # ses seviyesi anahtar kareleri: [{"zaman","seviye"}] (çıktı zamanı)
     "muzik": {"dosya": "", "seviye": 0.5},
     "yazilar": [],                             # çıktı zamanında: [{"metin","bas","son","konum","boyut","renk"}]
     "solma": {"giris": 0.0, "cikis": 0.0},
     "altyazi": {"aktif": False, "mod": "grup", "konum": "alt", "boyut": 78, "renk": "beyaz", "vurgu": "sari",
-                "buyuk_harf": True, "dil": "tr", "stil": "klasik", "emoji": False, "duzeltmeler": []},
+                "buyuk_harf": True, "dil": "tr", "stil": "klasik", "emoji": False, "duzeltmeler": [],
+                "kelimeler": {}},                # tek tek düzeltilen kelimeler: {"<yol>@<sn>": "yeni metin" ("" = sil)}
     "efektler": [],                            # zamanlı görüntü efektleri: [{"ad","bas","son","guc"}]
     "katmanlar": [],                           # resim içinde resim / yeşil ekran: [{"yol","bas","son","konum","boyut",...}]
     "logo": {"dosya": "", "konum": "sag_ust", "boyut": 14, "opaklik": 0.85},
@@ -58,10 +64,14 @@ DEFAULT = {
     "cikis": {"kalite": "normal"},             # taslak / normal / yuksek
     "cikartmalar": [],                         # [{"ad","bas","son","konum","x","y","boyut","animasyon","metin"}]
     "ilerleme": {"aktif": False, "konum": "alt", "renk": "kirmizi", "kalinlik": 10},
+    "sansurler": [],                           # [{"bas","son","x","y","w","h","tip"}] x,y,w,h: 0-1 (çıktıya göre)
 }
 CLIP_KEYS = ("kes", "silinenler", "hiz", "ters")      # eski tek videolu projelerde üst düzeyde dururdu
 ORANLAR = ["orijinal", "9:16", "16:9", "1:1", "4:5"]
-DOLGULAR = ["bulanik", "siyah", "kirp"]
+DOLGULAR = ["bulanik", "siyah", "kirp", "takip"]
+DOLGU_AD = {"bulanik": "bulanık arka plan", "siyah": "siyah kenar", "kirp": "kırparak", "takip": "akıllı kadraj"}
+SANSUR_TIP = ["bulanik", "piksel", "siyah"]
+SANSUR_AD = {"bulanik": "Bulanık", "piksel": "Pikselli", "siyah": "Siyah bant"}
 FILTRELER = ["yok", "siyah_beyaz", "sepya", "sinematik", "sicak", "soguk", "vintage", "canli", "soluk", "dram"]
 GECISLER = ["kesme", "fade", "flash", "zoom", "kaydirma", "karartma", "glitch"]
 XFADE = {"fade": "fade", "flash": "fadewhite", "zoom": "zoomin", "kaydirma": "smoothleft",
@@ -150,6 +160,13 @@ def normalize_clip(c):
     d["gecis_suresi"] = round(_clamp(d["gecis_suresi"], 0.1, 2, 0.5), 2)
     d["hareket"] = d["hareket"] if d["hareket"] in HAREKETLER else "yok"
     d["rampa"] = d["rampa"] if d["rampa"] in RAMPALAR else "yok"
+    d["seviye"] = round(_clamp(d["seviye"], 0, 3, 1), 2)
+    d["kare"] = round(_clamp(d["kare"], -1, 1e6, -1), 3)
+    d["kare_sure"] = round(_clamp(d["kare_sure"], 0.3, 10, 2), 2)
+    if d["kare"] >= 0:                          # dondurulmuş kare: hız / ters / kesim anlamsız
+        d.update(hiz=1.0, ters=False, rampa="yok", silinenler=[], hareket=d["hareket"], kes={"bas": 0.0, "son": 0.0})
+    else:
+        d["kare"] = -1.0
     return d
 
 
@@ -180,10 +197,18 @@ def normalize(st, kaynak=None):
     r["sicaklik"] = int(_clamp(r["sicaklik"], 2000, 12000, 6500))
     r["keskinlik"] = round(_clamp(r["keskinlik"], 0, 2, 0), 2)
     r["vinyet"] = bool(r["vinyet"])
+    r["lut"] = str(r["lut"] or "").replace("\\", "/")
+    r["lut_guc"] = round(_clamp(r["lut_guc"], 0, 1, 1), 2)
+    d["renk_esitle"] = bool(d["renk_esitle"])
     s = d["ses"]
     s["seviye"] = round(_clamp(s["seviye"], 0, 4, 1), 2)
-    for k in ("sessiz", "gurultu_azalt", "normalle", "ducking"):
+    for k in ("sessiz", "gurultu_azalt", "normalle", "ducking", "netlik"):
         s[k] = bool(s[k])
+    sa = []
+    for x in d["ses_anahtar"] or []:
+        if isinstance(x, dict):
+            sa.append({"zaman": round(_clamp(x.get("zaman"), 0, 1e6, 0), 2), "seviye": round(_clamp(x.get("seviye"), 0, 3, 1), 2)})
+    d["ses_anahtar"] = sorted(sa, key=lambda x: x["zaman"])[:40]
     s["efekt"] = s["efekt"] if s["efekt"] in SES_EFEKTLERI else "yok"
     m = d["muzik"]
     m["dosya"] = str(m["dosya"] or "")
@@ -246,6 +271,8 @@ def normalize(st, kaynak=None):
         if isinstance(x, dict) and str(x.get("eski") or "").strip():
             dz.append({"eski": str(x["eski"]).strip()[:60], "yeni": str(x.get("yeni") or "").strip()[:60]})
     a["duzeltmeler"] = dz[:60]
+    kw = a["kelimeler"] if isinstance(a["kelimeler"], dict) else {}
+    a["kelimeler"] = {str(k)[:300]: str(v or "").strip()[:40] for k, v in list(kw.items())[:3000]}
     from . import cikartma
     ck = []
     for c in d["cikartmalar"] or []:
@@ -266,6 +293,17 @@ def normalize(st, kaynak=None):
     il["konum"] = il["konum"] if il["konum"] in ("ust", "alt") else "alt"
     il["renk"] = str(il["renk"] or "kirmizi")
     il["kalinlik"] = int(_clamp(il["kalinlik"], 3, 40, 10))
+    sn = []
+    for x in d["sansurler"] or []:
+        if not isinstance(x, dict):
+            continue
+        b = round(_clamp(x.get("bas"), 0, 1e6, 0), 2)
+        son = round(_clamp(x.get("son"), 0, 1e6, 0), 2)
+        w, h = round(_clamp(x.get("w"), 0.02, 1, 0.25), 4), round(_clamp(x.get("h"), 0.02, 1, 0.2), 4)
+        sn.append({"bas": b, "son": son if son > b + 0.05 else round(b + 3, 2),
+                   "x": round(_clamp(x.get("x"), 0, 1 - w, 0.5 - w / 2), 4), "y": round(_clamp(x.get("y"), 0, 1 - h, 0.4), 4),
+                   "w": w, "h": h, "tip": x.get("tip") if x.get("tip") in SANSUR_TIP else "bulanik"})
+    d["sansurler"] = sorted(sn, key=lambda x: x["bas"])[:20]
     return d
 
 
@@ -279,7 +317,8 @@ def json_schema():
                 "silinenler": {"type": "array", "items": {"type": "array", "items": num}},
                 "hiz": num, "ters": boolean, "sessiz": boolean,
                 "gecis": {"type": "string", "enum": GECISLER}, "gecis_suresi": num,
-                "hareket": {"type": "string", "enum": HAREKETLER}, "rampa": {"type": "string", "enum": RAMPALAR}})
+                "hareket": {"type": "string", "enum": HAREKETLER}, "rampa": {"type": "string", "enum": RAMPALAR},
+                "seviye": num, "kare": num, "kare_sure": num})
     konum = {"type": "string", "enum": KATMAN_KONUM}
     return obj({
         "klipler": {"type": "array", "items": clip},
@@ -287,9 +326,14 @@ def json_schema():
         "aynala": boolean, "dikey_cevir": boolean, "yakinlastir": num, "sabitle": boolean,
         "format": obj({"oran": {"type": "string", "enum": ORANLAR}, "dolgu": {"type": "string", "enum": DOLGULAR}}),
         "renk": obj({"filtre": {"type": "string", "enum": FILTRELER}, "parlaklik": num, "kontrast": num,
-                     "doygunluk": num, "sicaklik": {"type": "integer"}, "vinyet": boolean, "keskinlik": num}),
+                     "doygunluk": num, "sicaklik": {"type": "integer"}, "vinyet": boolean, "keskinlik": num,
+                     "lut": string, "lut_guc": num}),
+        "renk_esitle": boolean,
         "ses": obj({"seviye": num, "sessiz": boolean, "gurultu_azalt": boolean, "normalle": boolean,
-                    "ducking": boolean, "efekt": {"type": "string", "enum": SES_EFEKTLERI}}),
+                    "ducking": boolean, "efekt": {"type": "string", "enum": SES_EFEKTLERI}, "netlik": boolean}),
+        "ses_anahtar": {"type": "array", "items": obj({"zaman": num, "seviye": num})},
+        "sansurler": {"type": "array", "items": obj({"bas": num, "son": num, "x": num, "y": num, "w": num, "h": num,
+                                                     "tip": {"type": "string", "enum": SANSUR_TIP}})},
         "muzik": obj({"dosya": string, "seviye": num}),
         "yazilar": {"type": "array", "items": obj({"metin": string, "bas": num, "son": num,
                                                    "konum": {"type": "string", "enum": YAZI_KONUM}, "x": num, "y": num,
@@ -439,6 +483,9 @@ def clip_infos(st):
 
 def keep_segments(c, duration):
     """Bir klipte tutulan kaynak aralıkları."""
+    if c.get("kare", -1) >= 0:                 # dondurulmuş kare: kaynakta tek an, süresi kare_sure
+        k = round(min(c["kare"], max(0.0, duration - 0.15)) if duration else c["kare"], 3)
+        return [[k, round(k + c.get("kare_sure", 2.0), 3)]]
     a = min(c["kes"]["bas"], max(0.0, duration - 0.1))
     b = c["kes"]["son"] if c["kes"]["son"] > a else duration
     b = min(b, duration) if duration else b
@@ -509,6 +556,8 @@ def output_duration(st, durs):
 
 def map_time(c, duration, t):
     """Klip kaynağındaki zamanı klibin kendi çıktısındaki zamana çevirir (çıkarıldıysa None)."""
+    if c.get("kare", -1) >= 0:
+        return None
     off = 0.0
     segs = keep_segments(c, duration)
     L = sum(e - s for s, e in segs)
@@ -518,6 +567,89 @@ def map_time(c, duration, t):
             return clip_length(c, duration) - out if c["ters"] else out
         off += e - s
     return None
+
+
+def out_to_src(c, duration, t):
+    """Klibin kendi çıktısındaki zamanı kaynak zamanına çevirir (map_time'ın tersi)."""
+    segs = keep_segments(c, duration)
+    if c.get("kare", -1) >= 0:
+        return segs[0][0]
+    L = sum(e - s for s, e in segs)
+    Lo = _src_to_out(c, L, L)
+    t = max(0.0, min(Lo, Lo - t if c["ters"] else t))
+    lo, hi = 0.0, L
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        if _src_to_out(c, L, mid) < t:
+            lo = mid
+        else:
+            hi = mid
+    off = lo
+    for s, e in segs:
+        if off <= e - s:
+            return round(s + off, 3)
+        off -= e - s
+    return segs[-1][1]
+
+
+def locate(st, durs, t):
+    """Çıktı zamanındaki klip: (klip no, klip içi zaman)."""
+    lay, total = layout(st, durs)
+    t = max(0.0, min(total, t))
+    ci = 0
+    for i, l in enumerate(lay):
+        if l["bas"] <= t + 1e-6:
+            ci = i
+    return ci, t - lay[ci]["bas"], lay[ci]["uzunluk"]
+
+
+def split_at(st, durs, t):
+    """Klibi çıktıdaki t anından ikiye böler. Dönüş: (yeni durum, klip no)."""
+    st = copy.deepcopy(st)
+    ci, tc, L = locate(st, durs, t)
+    c = st["klipler"][ci]
+    if c.get("kare", -1) >= 0:
+        if tc < 0.2 or tc > L - 0.2:
+            raise RuntimeError("Dondurulmuş karenin başına ya da sonuna çok yakın.")
+        a, b = copy.deepcopy(c), copy.deepcopy(c)
+        a["kare_sure"], b["kare_sure"] = round(tc, 2), round(L - tc, 2)
+        b["gecis"] = "kesme"
+        st["klipler"][ci:ci + 1] = [a, b]
+        return st, ci
+    if tc < 0.15 or tc > L - 0.15:
+        raise RuntimeError("Bölmek için klibin başından ve sonundan biraz uzak bir an seç.")
+    src = out_to_src(c, durs[ci], tc)
+    a, b = copy.deepcopy(c), copy.deepcopy(c)
+    if c["ters"]:                              # tersten oynayan klipte çıktının ilk yarısı kaynağın sonu
+        a["kes"]["bas"], b["kes"]["son"] = src, src
+    else:
+        a["kes"]["son"], b["kes"]["bas"] = src, src
+    b["gecis"] = "kesme"
+    st["klipler"][ci:ci + 1] = [a, b]
+    return st, ci
+
+
+def freeze_at(st, durs, t, sure=2.0):
+    """Çıktıdaki t anındaki kareyi `sure` saniye dondurur (klibi o noktadan böler, araya kare koyar)."""
+    st = copy.deepcopy(st)
+    ci, tc, L = locate(st, durs, t)
+    c = st["klipler"][ci]
+    src = out_to_src(c, durs[ci], tc)
+    fr = normalize_clip({"yol": c["yol"], "kare": src, "kare_sure": sure, "gecis": "kesme"})
+    if c.get("kare", -1) >= 0:
+        c["kare_sure"] = round(c["kare_sure"] + sure, 2)
+        return st, ci
+    if tc < 0.15:
+        st["klipler"].insert(ci, fr)
+        if ci + 1 < len(st["klipler"]) and ci == 0:
+            st["klipler"][ci + 1]["gecis"] = "kesme"
+        return st, ci
+    if tc > L - 0.15:
+        st["klipler"].insert(ci + 1, fr)
+        return st, ci + 1
+    st, ci = split_at(st, durs, t)
+    st["klipler"].insert(ci + 1, fr)
+    return st, ci + 1
 
 
 # ------------------------------------------------------------------ özet
@@ -553,6 +685,10 @@ def summary(st):
             out.append({"anahtar": f"k{i}.hareket", "metin": f"🎥 {pre}{HAREKET_AD[c['hareket']]}"})
         if c["rampa"] != "yok":
             out.append({"anahtar": f"k{i}.rampa", "metin": f"📈 {pre}Hız rampası: {RAMPA_AD[c['rampa']]}"})
+        if c["kare"] >= 0:
+            out.append({"anahtar": f"k{i}.kare", "metin": f"⏸ {pre}Dondurulmuş kare ({c['kare_sure']:g} sn)"})
+        if c["seviye"] != 1 and not c["sessiz"]:
+            out.append({"anahtar": f"k{i}.seviye", "metin": f"🔉 {pre}Klip sesi %{round(c['seviye'] * 100)}"})
     if st["dondur"]:
         out.append({"anahtar": "dondur", "metin": f"⟳ Döndür {st['dondur']}°"})
     if st["aynala"]:
@@ -564,7 +700,7 @@ def summary(st):
     if st["sabitle"]:
         out.append({"anahtar": "sabitle", "metin": "🎯 Sabitleme"})
     if st["format"]["oran"] != "orijinal":
-        dl = {"bulanik": "bulanık arka plan", "siyah": "siyah kenar", "kirp": "kırparak"}[st["format"]["dolgu"]]
+        dl = DOLGU_AD[st["format"]["dolgu"]]
         out.append({"anahtar": "format", "metin": f"▭ Format {st['format']['oran']} ({dl})"})
     r = st["renk"]
     if r["filtre"] != "yok":
@@ -584,6 +720,11 @@ def summary(st):
         adj.append("vinyet")
     if adj:
         out.append({"anahtar": "renk.ayar", "metin": "🎨 " + ", ".join(adj)})
+    if r["lut"]:
+        from . import lut
+        out.append({"anahtar": "renk.lut", "metin": f"🎞 LUT: {lut.name(r['lut'])}" + (f" (%{round(r['lut_guc'] * 100)})" if r["lut_guc"] < 1 else "")})
+    if st["renk_esitle"] and len(st["klipler"]) > 1:
+        out.append({"anahtar": "renk_esitle", "metin": "🎨 Klip renkleri eşitlendi"})
     s = st["ses"]
     if s["sessiz"]:
         out.append({"anahtar": "ses", "metin": "🔇 Orijinal ses kapalı"})
@@ -591,6 +732,10 @@ def summary(st):
         out.append({"anahtar": "ses", "metin": f"🔊 Ses %{round(s['seviye'] * 100)}"})
     if s["gurultu_azalt"]:
         out.append({"anahtar": "gurultu", "metin": "🎧 Gürültü azaltma"})
+    if s["netlik"]:
+        out.append({"anahtar": "ses.netlik", "metin": "🎙 Podcast sesi (netlik)"})
+    if st["ses_anahtar"]:
+        out.append({"anahtar": "ses_anahtar", "metin": f"📉 Ses seviyesi anahtar kareleri ({len(st['ses_anahtar'])})"})
     if st["muzik"]["dosya"]:
         from . import muzik
         out.append({"anahtar": "muzik", "metin": f"🎵 Müzik: {muzik.name(st['muzik']['dosya'])} (%{round(st['muzik']['seviye'] * 100)})"})
@@ -631,6 +776,10 @@ def summary(st):
         out.append({"anahtar": "altyazi.stil", "metin": f"💬 Altyazı stili: {ALTYAZI_STIL_AD[a['stil']]}{' + emoji' if a['emoji'] else ''}"})
     for i, x in enumerate(a["duzeltmeler"]):
         out.append({"anahtar": f"duzeltme:{i}", "metin": f"✏ Altyazı: \"{x['eski']}\" → \"{x['yeni']}\""})
+    if a["kelimeler"]:
+        out.append({"anahtar": "altyazi.kelimeler", "metin": f"✏ Altyazıda {len(a['kelimeler'])} kelime elle düzeltildi"})
+    for i, x in enumerate(st["sansurler"]):
+        out.append({"anahtar": f"sansur:{i}", "metin": f"🚫 Sansür ({SANSUR_AD[x['tip']]}, {_t(x['bas'])}–{_t(x['son'])})"})
     return out
 
 
@@ -645,16 +794,18 @@ def reset_key(st, key):
         c = st["klipler"][i]
         if field == "sil" and j is not None:
             c["silinenler"] = [r for n, r in enumerate(c["silinenler"]) if n != int(j)]
+        elif field == "kare":
+            del st["klipler"][i]
         elif field in C and field != "yol":
             c[field] = copy.deepcopy(C[field])
         return st
-    m = re.match(r"(yazi|efekt|katman|sesefekt|cikartma|duzeltme):(\d+)$", key)
+    m = re.match(r"(yazi|efekt|katman|sesefekt|cikartma|duzeltme|sansur):(\d+)$", key)
     if m:
         if m[1] == "duzeltme":
             st["altyazi"]["duzeltmeler"] = [y for j, y in enumerate(st["altyazi"]["duzeltmeler"]) if j != int(m[2])]
             return st
         field = {"yazi": "yazilar", "efekt": "efektler", "katman": "katmanlar", "sesefekt": "sesefektler",
-                 "cikartma": "cikartmalar"}[m[1]]
+                 "cikartma": "cikartmalar", "sansur": "sansurler"}[m[1]]
         st[field] = [y for j, y in enumerate(st[field]) if j != int(m[2])]
     elif key == "altyazi.stil":
         st["altyazi"]["stil"], st["altyazi"]["emoji"] = "klasik", False
@@ -662,8 +813,13 @@ def reset_key(st, key):
         st["ses"][key[4:]] = copy.deepcopy(D["ses"][key[4:]])
     elif key == "renk.filtre":
         st["renk"]["filtre"] = "yok"
+    elif key == "renk.lut":
+        st["renk"]["lut"], st["renk"]["lut_guc"] = "", 1.0
+    elif key == "altyazi.kelimeler":
+        st["altyazi"]["kelimeler"] = {}
     elif key == "renk.ayar":
-        st["renk"] = {**copy.deepcopy(D["renk"]), "filtre": st["renk"]["filtre"]}
+        st["renk"] = {**copy.deepcopy(D["renk"]), "filtre": st["renk"]["filtre"], "lut": st["renk"]["lut"],
+                      "lut_guc": st["renk"]["lut_guc"]}
     elif key == "ses":
         st["ses"].update({"seviye": 1.0, "sessiz": False})
     elif key == "gurultu":
@@ -1212,13 +1368,31 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
     lay, total = layout(st, durs)
     # tek klip + orijinal oran: kenar gerekmez; farklı oranlı klipler için seçili dolgu kullanılır
     dolgu = st["format"]["dolgu"] if st["format"]["oran"] != "orijinal" or len(clips) > 1 else "kirp"
+    takip = dolgu == "takip" and st["dondur"] in (0, 180)
+    if dolgu == "takip":
+        dolgu = "kirp"
+    esitle = [None] * len(clips)
+    if st["renk_esitle"] and len(clips) > 1:
+        from . import lut
+        esitle = lut.match_filters(clips, [clip_path(c) for c in clips], [keep_segments(c, d) for c, d in zip(clips, durs)])
     args, g = [], []
     idx = 0
     for ci, c in enumerate(clips):
         src, inf = clip_path(c), infos[ci]
         segs = keep_segments(c, durs[ci])
         labels = []
-        for j, (s, e) in enumerate(segs):
+        if c["kare"] >= 0:                                 # dondurulmuş kare: tek kareyi süre boyunca tut
+            k, D = segs[0][0], segs[0][1] - segs[0][0]
+            args += ["-ss", f"{k:.3f}", "-t", "1", "-i", src]
+            g.append(f"[{idx}:v]trim=end_frame=1,setpts=PTS-STARTPTS,settb=AVTB,setsar=1,format=yuv420p,"
+                     f"tpad=stop_mode=clone:stop_duration={D + 0.5:.3f},fps={fps:.3f},trim=duration={D:.3f},"
+                     f"setpts=PTS-STARTPTS[c{ci}v0]")
+            g.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{D:.3f},aformat=sample_fmts=fltp[c{ci}a0]")
+            idx += 1
+            segs_in = []
+        else:
+            segs_in = segs
+        for j, (s, e) in enumerate(segs_in):
             L = e - s
             args += ["-ss", f"{s:.3f}", "-t", f"{L:.3f}", "-i", src]
             g.append(f"[{idx}:v]settb=AVTB,setpts=PTS-STARTPTS,fps={fps:.3f},setsar=1,format=yuv420p[c{ci}v{j}]")
@@ -1234,10 +1408,23 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
         else:
             g.append(f"[c{ci}v0]null[c{ci}vc]")
             g.append(f"[c{ci}a0]anull[c{ci}ac]")
+        if takip:                                          # akıllı kadraj: ilgi merkezini takip eden kırpma
+            from . import kadraj
+            try:
+                cf = kadraj.crop_filter(src, segs, inf.get("width") or 0, inf.get("height") or 0, W, H)
+            except Exception:
+                cf = None
+            if cf:
+                g.append(f"[c{ci}vc]{cf}[c{ci}vk]")
+                g.append(f"[c{ci}vk]null[c{ci}vc_]")
+            else:
+                g.append(f"[c{ci}vc]null[c{ci}vc_]")
+        else:
+            g.append(f"[c{ci}vc]null[c{ci}vc_]")
         pcs = ramp_pieces(c, sum(e - s for s, e in segs))
         if pcs:                                            # hız rampası: parça parça farklı hız
             n = len(pcs)
-            g.append(f"[c{ci}vc]split={n}" + "".join(f"[c{ci}rv{k}]" for k in range(n)))
+            g.append(f"[c{ci}vc_]split={n}" + "".join(f"[c{ci}rv{k}]" for k in range(n)))
             g.append(f"[c{ci}ac]asplit={n}" + "".join(f"[c{ci}ra{k}]" for k in range(n)))
             rl = []
             for k, (pa, pb, sp) in enumerate(pcs):
@@ -1248,9 +1435,9 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
             g.append(f"[c{ci}rvc]null[c{ci}vc2]")
             g.append(f"[c{ci}rac]anull[c{ci}ac2]")
         else:
-            g.append(f"[c{ci}vc]null[c{ci}vc2]")
+            g.append(f"[c{ci}vc_]null[c{ci}vc2]")
             g.append(f"[c{ci}ac]anull[c{ci}ac2]")
-        vf = []
+        vf = [esitle[ci]] if esitle[ci] else []
         if c["hiz"] != 1 and not pcs:
             vf += [f"setpts=PTS/{c['hiz']:.4f}", f"fps={fps:.3f}"]
         if c["ters"]:
@@ -1276,6 +1463,8 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
             af.append("areverse")
         if c["sessiz"]:
             af.append("volume=0")
+        elif c["seviye"] != 1:
+            af.append(f"volume={c['seviye']:.3f}")
         af += ["aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=stereo", "asetpts=PTS-STARTPTS"]
         g.append(f"[c{ci}ac2]{','.join(af)}[ca{ci}]")
 
@@ -1296,6 +1485,19 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
         cur = lay[i]["bas"] + lay[i]["uzunluk"]
 
     # --- tüm videoya uygulanan görüntü ayarları
+    lp = None
+    if st["renk"]["lut"]:
+        from . import lut
+        lp = lut.resolve(st["renk"]["lut"])
+    if lp and st["renk"]["lut_guc"] > 0:
+        lf = f"lut3d=file={_esc(lp)}:interp=tetrahedral"
+        if st["renk"]["lut_guc"] >= 0.99:
+            g.append(f"{v}{lf},format=yuv420p[vlut]")
+        else:
+            g.append(f"{v}split[lut0][lut1]")
+            g.append(f"[lut1]{lf},format=yuv420p[lut2]")
+            g.append(f"[lut2][lut0]blend=all_mode=normal:all_opacity={st['renk']['lut_guc']:.2f},format=yuv420p[vlut]")
+        v = "[vlut]"
     cf = _color_filters(st["renk"])
     g.append(f"{v}{','.join(cf) if cf else 'null'}[vcol]")
     v = "[vcol]"
@@ -1305,6 +1507,7 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
     v = _layers(g, v, st, total, W, H, fps, base, extra_args, extra_audio)
     v = _stickers(g, v, st, total, W, H, fps, base, extra_args, tmp)
     v = _progress(g, v, st, total, W, H, fps)
+    v = _censor(g, v, st, total, W, H)
     if cap:
         cidx, y0 = cap
         g.append(f"[{cidx}:v]format=rgba,setpts=PTS-STARTPTS,settb=AVTB[capv]")
@@ -1332,9 +1535,14 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
     af = []
     if st["ses"]["gurultu_azalt"]:
         af.append("afftdn=nf=-25")
+    if st["ses"]["netlik"]:
+        af += PODCAST
     af += VOICE_FX.get(st["ses"]["efekt"], [])
     lv = 0.0 if st["ses"]["sessiz"] else st["ses"]["seviye"]
-    af += [f"volume={lv:.3f}", "aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
+    af += [f"volume={lv:.3f}"]
+    if st["ses_anahtar"] and lv > 0:
+        af.append(_volume_keys(st["ses_anahtar"]))
+    af += ["aresample=44100", "aformat=sample_fmts=fltp:channel_layouts=stereo"]
     g.append(f"{a}{','.join(af)}[ao]")
     a = "[ao]"
     if music:
@@ -1363,6 +1571,46 @@ def build_args(st, infos, preview, tmp, music=None, cap=None):
     afade.append("alimiter=limit=0.94:level=0:attack=3:release=60:latency=1")      # hiçbir zaman patlamasın
     g.append(f"{a}{','.join(afade)}[aout]")
     return args, ";\n".join(g), total, W, H, fps, idx, extra_args
+
+
+PODCAST = ["highpass=f=75", "equalizer=f=220:t=q:w=1.2:g=-2.5", "equalizer=f=3200:t=q:w=1.0:g=3",
+           "equalizer=f=9000:t=q:w=1.2:g=1.5", "deesser=i=0.4",
+           "acompressor=threshold=0.08:ratio=3.2:attack=8:release=180:makeup=2.2", "alimiter=limit=0.95:level=0"]
+
+
+def _volume_keys(keys):
+    """Ses seviyesi anahtar kareleri → zamanla değişen volume ifadesi (aradaki geçiş doğrusal)."""
+    terms = [f"{keys[0]['seviye']:.3f}"]
+    for a, b in zip(keys, keys[1:]):
+        d = b["seviye"] - a["seviye"]
+        if abs(d) < 0.005:
+            continue
+        span = max(0.05, b["zaman"] - a["zaman"])
+        terms.append(f"{d:+.3f}*clip((t-{a['zaman']:.3f})/{span:.3f},0,1)")
+    return f"volume='max(0,{''.join(terms)})':eval=frame"
+
+
+def _censor(g, v, st, total, W, H):
+    """Sansür: seçilen bölgeyi bulanıklaştırır, pikselleştirir ya da siyahla kapatır."""
+    for i, x in enumerate(st["sansurler"]):
+        a, b = x["bas"], min(x["son"], total)
+        if b - a < 0.05:
+            continue
+        w, h = max(4, _even(x["w"] * W)), max(4, _even(x["h"] * H))
+        X, Y = min(W - w, _even(x["x"] * W)), min(H - h, _even(x["y"] * H))
+        en = f"enable='between(t,{a:.3f},{b:.3f})'"
+        if x["tip"] == "siyah":
+            g.append(f"{v}drawbox=x={X}:y={Y}:w={w}:h={h}:color=black:t=fill:{en}[vsn{i}]")
+        else:
+            k = 14 if x["tip"] == "piksel" else 10
+            sw, sh = max(2, _even(w / k)), max(2, _even(h / k))
+            blur = (f"scale={sw}:{sh}:flags=area,scale={w}:{h}:flags=neighbor" if x["tip"] == "piksel"
+                    else f"scale={sw}:{sh}:flags=area,gblur=sigma=1.5,scale={w}:{h}:flags=bicubic")
+            g.append(f"{v}split[sn{i}a][sn{i}b]")
+            g.append(f"[sn{i}b]crop={w}:{h}:{X}:{Y},{blur}[sn{i}c]")
+            g.append(f"[sn{i}a][sn{i}c]overlay={X}:{Y}:{en}[vsn{i}]")
+        v = f"[vsn{i}]"
+    return v
 
 
 def _apply_fixes(words, fixes):
@@ -1395,14 +1643,18 @@ def _apply_fixes(words, fixes):
     return out
 
 
-def _captions(st, infos, W, H, fps, total, tmp, log):
+def caption_words(st, infos, log=print, overrides=True):
+    """Konuşmanın kelimeleri, çıktı zamanında: [{"w","bas","son","k","orj"}]. k: kelimenin kalıcı anahtarı."""
     from . import captions
     cfg = st["altyazi"]
     durs = [i["duration"] for i in infos]
     lay, _ = layout(st, durs)
     out = []
     cache = {}
+    kw = cfg["kelimeler"] if overrides else {}
     for ci, c in enumerate(st["klipler"]):
+        if c["kare"] >= 0:
+            continue
         p = clip_path(c)
         if str(p) not in cache:
             cache[str(p)] = captions.transcribe(p, cfg["dil"], log) if infos[ci]["has_audio"] and not c["sessiz"] else []
@@ -1417,12 +1669,44 @@ def _captions(st, infos, W, H, fps, total, tmp, log):
                 e = s + 0.3
             s, e = sorted((s, e))
             s, e = O + s, O + min(e, L)
-            out.append({"w": w["w"], "bas": round(s, 3), "son": round(max(e, s + 0.12), 3)})
-    if not out:
-        return None, None
+            k = f"{c['yol']}@{w['s']:.2f}"
+            txt = kw.get(k, w["w"]) if k in kw else w["w"]
+            if not txt:
+                continue
+            out.append({"w": txt, "bas": round(s, 3), "son": round(max(e, s + 0.12), 3), "k": k, "orj": w["w"]})
     out.sort(key=lambda x: x["bas"])
     for i in range(len(out) - 1):
         out[i]["son"] = min(out[i]["son"], out[i + 1]["bas"])
+    return out
+
+
+def _srt_time(t):
+    ms = int(round(t * 1000))
+    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+
+
+def write_srt(st, log=print):
+    """Altyazıyı .srt dosyası olarak Çıktılar'a yazar (YouTube vb. için)."""
+    from . import captions
+    st = normalize(st)
+    words = caption_words(st, clip_infos(st), log)
+    if not words:
+        raise RuntimeError("Videoda konuşma bulunamadı, altyazı dosyası oluşturulamadı.")
+    chunks = captions.chunk(words, "cumle" if st["altyazi"]["mod"] == "kelime" else st["altyazi"]["mod"])
+    lines = []
+    for i, ch in enumerate(chunks, 1):
+        lines += [str(i), f"{_srt_time(ch['bas'])} --> {_srt_time(max(ch['son'], ch['bas'] + 0.3))}", ch["metin"], ""]
+    out = FOLDERS["cikti"] / f"{_safe_stem(Path(st['klipler'][0]['yol']).stem)}_altyazi_{time.strftime('%Y%m%d_%H%M%S')}.srt"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return out, len(chunks)
+
+
+def _captions(st, infos, W, H, fps, total, tmp, log):
+    from . import captions
+    cfg = st["altyazi"]
+    out = [{"w": w["w"], "bas": w["bas"], "son": w["son"]} for w in caption_words(st, infos, log)]
+    if not out:
+        return None, None
     chunks = captions.chunk(out, cfg["mod"])
     return captions.render_overlay(chunks, {"altyazi": cfg}, W, H, fps, total, tmp, _font())
 
@@ -1486,11 +1770,23 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
             extra = f"_{len(st['klipler'])}klip" if len(st["klipler"]) > 1 else ""
             out = FOLDERS["cikti"] / f"{stem}{extra}{ad_eki}_duzenlendi_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
         preset, crf = ("ultrafast", "27") if preview else ENCODE[st["cikis"]["kalite"]]
-        args += [media.filter_script_option(), gfile, "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}",
-                 "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
+        from . import donanim
+        hw = donanim.encoder()
+        base_args = args + [media.filter_script_option(), gfile, "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}"]
+        tail = ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out]
+        cpu = ["-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt", "yuv420p"]
+        label = "Önizleme hazırlanıyor" if preview else "Video kaydediliyor"
         try:
-            _run_progress(args, total, progress, 10, 99, "Önizleme hazırlanıyor" if preview else "Video kaydediliyor")
+            if hw:
+                try:
+                    _run_progress(base_args + donanim.video_args(hw, crf, preview) + tail, total, progress, 10, 99,
+                                  label + f" ({donanim.label(hw)})")
+                except Exception as e:
+                    donanim.mark_failed(hw)
+                    log(f"Ekran kartı kodlayıcısı çalışmadı, işlemciyle devam ediliyor. ({str(e)[-160:]})")
+                    _run_progress(base_args + cpu + tail, total, progress, 10, 99, label)
+            else:
+                _run_progress(base_args + cpu + tail, total, progress, 10, 99, label)
         except Exception:
             out.unlink(missing_ok=True)
             raise

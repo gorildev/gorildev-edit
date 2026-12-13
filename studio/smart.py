@@ -198,3 +198,49 @@ def beat_cut(st, music_path, dur_of, target=None, every=2):
     s = copy.deepcopy(st)
     s["klipler"] = new
     return s, round(bpm), len(new)
+
+
+def hook(st, dur_of, sure=2.5):
+    """Videonun en çarpıcı `sure` saniyesini bulup başa ekler (izleyiciyi ilk saniyede yakalamak için).
+
+    Dönüş: (yeni durum, {"ci", "a", "b"}) ya da (durum, None).
+    """
+    clips = st["klipler"]
+    best = None
+    for ci, c in enumerate(clips):
+        if c.get("kare", -1) >= 0:
+            continue
+        p = editor.clip_path(c)
+        if not p.is_file():
+            continue
+        d = dur_of(c["yol"])
+        try:
+            sc, step = _scores(p, step=0.25)
+        except Exception:
+            continue
+        win = max(1, int(round(sure / step)))
+        for s0, e0 in editor.keep_segments(c, d):
+            if e0 - s0 < sure * 0.8:
+                continue
+            i0, i1 = int(s0 / step), max(int(s0 / step), int((e0 - sure) / step))
+            for i in range(i0, i1 + 1):
+                seg = sc[i:i + win]
+                if not len(seg):
+                    continue
+                val = float(seg.mean()) + 0.35 * float(seg.max())
+                # ilk saniyeler zaten başta: oradan seçmenin anlamı yok
+                if ci == 0 and i * step < 1.0:
+                    val *= 0.6
+                if best is None or val > best["v"]:
+                    a = round(i * step, 2)
+                    best = {"ci": ci, "a": a, "b": round(min(e0, a + sure), 2), "v": val}
+    if not best:
+        return st, None
+    s = copy.deepcopy(st)
+    src = s["klipler"][best["ci"]]
+    h = editor.normalize_clip({**copy.deepcopy(src), "kes": {"bas": best["a"], "son": best["b"]}, "silinenler": [],
+                               "rampa": "yok", "hareket": "yok", "gecis": "kesme"})
+    s["klipler"].insert(0, h)
+    s["klipler"][1]["gecis"] = "flash"
+    s["klipler"][1]["gecis_suresi"] = 0.3
+    return s, best

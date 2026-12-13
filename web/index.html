@@ -61,6 +61,7 @@
         <span class="h3">Düzenleme</span>
         <span id="editInfo" class="hint">Soldan düzenlemek istediğin videoya tıkla.</span>
         <span class="spacer"></span>
+        <button class="ghost sm" id="btnLive" title="Kaydetmeden anında önizle (L)">⚡ Canlı</button>
         <button class="ghost sm" id="btnShowSrc" title="Orijinal videoyu oynat">🎞 Orijinal</button>
         <button class="ghost sm" id="btnShowPrev" title="Son önizlemeyi oynat">👁 Sonuç</button>
       </div>
@@ -202,6 +203,9 @@
     <label class="field">Edit müziği <select id="musicSel"></select></label>
     <label class="field">Altyazı modeli (büyük = daha doğru, daha yavaş) <select id="whisperSel"></select></label>
     <p class="hint">Altyazı modeli ilk kullanımda bir kez indirilir, sonra internetsiz çalışır.</p>
+    <label class="field">Kaydederken ekran kartını kullan (GPU)
+      <select id="gpuSel"><option value="oto">Otomatik (varsa ekran kartı)</option><option value="kapali">Kapalı (sadece işlemci)</option></select></label>
+    <div class="row gap6"><span class="hint grow" id="gpuText"></span><button class="ghost sm" id="btnGpuCheck">↻ Denetle</button></div>
     <div class="upd-box">
       <div class="row gap6"><b>Sürüm <span id="verText"></span></b><span class="spacer"></span>
         <button class="ghost sm" id="btnCheckUpd">↻ Güncellemeleri denetle</button></div>
@@ -241,5 +245,6 @@
 </div>
 
 <script src="/web/app.js"></script>
+<script src="/web/canli.js"></script>
 </body>
 </html>

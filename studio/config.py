@@ -38,6 +38,7 @@ FOLDERS = {
     "cikti": WORK / "4_Ciktilar",
     "gorsel": WORK / "5_Gorseller",
     "sfx": WORK / "6_Ses_Efektleri",
+    "lut": WORK / "7_LUT",
 }
 FOLDER_LABELS = {
     "ref": "Referanslar (seçili stil)",
@@ -46,6 +47,7 @@ FOLDER_LABELS = {
     "cikti": "Çıktılar",
     "gorsel": "Görseller & logo",
     "sfx": "Ses efektleri",
+    "lut": "LUT renk paketleri",
 }
 STYLES_DIR = DATA / "stiller"
 # Önbellek (altyazı modeli dahil, ~0.5 GB) kurulu sürümde AppData'da tutulur, Belgeler'i şişirmez.
@@ -95,7 +97,7 @@ def _media_in(folder, exts):
 
 
 def list_media(key):
-    exts = {"muzik": AUDIO_EXT, "sfx": AUDIO_EXT, "gorsel": IMAGE_EXT | VIDEO_EXT}.get(key, VIDEO_EXT)
+    exts = {"muzik": AUDIO_EXT, "sfx": AUDIO_EXT, "gorsel": IMAGE_EXT | VIDEO_EXT, "lut": {".cube"}}.get(key, VIDEO_EXT)
     return _media_in(FOLDERS[key], exts)
 
 

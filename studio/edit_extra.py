@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import cikartma, editor, muzik, sablonlar, sfx
+from . import cikartma, editor, lut, muzik, sablonlar, sfx
 from .local_ai import _norm, _has
 
 NUM = r"(\d+(?:[.,]\d+)?)"
@@ -121,6 +121,8 @@ def intents(t, text_mode):
         keys = []
     sfx_ctx = _has(t, "ses", "efekt", "ekle", "koy", "cal", "olsun", "patlat", "gelsin", "duyulsun", "gecis", "basa",
                    "sona", "basta", "sonda") or _at(t) is not None or _range(t) is not None or len(t.split()) <= 2
+    if "bip" in keys and _has(t, "sansur") and not _has(t, "bip", "ses"):
+        keys = [k for k in keys if k != "bip"]          # "sansürü kaldır" görüntü sansürüdür
     vfx = [k for words, k in VFX_WORDS if _has(t, *words)]
     gecis_ctx = _has(t, "gecis", "arasina", "aralarina", "klipler arasi")
     if "glitch" in vfx and (gecis_ctx or "glitch" in keys):
@@ -156,10 +158,44 @@ def intents(t, text_mode):
     sablon = sablonlar.find(t) if _has(t, "sablon", "tarzi", "tarzinda", "hazir edit", "gibi yap", "gibi olsun",
                                        "tarz ") else None
     mlib = muzik.find(t) if _has(t, "muzik", "muzig", "sarki", "fon ", "altlik", "parca") else None
+    freeze = _has(t, "kareyi dondur", "kare dondur", "freeze", "goruntuyu dondur", "goruntu donsun", "kare donsun",
+                  "donmus kare", "dondurulmus kare", "ani dondur", "videoyu dondur", "burada dondur", "dondur burada") or (
+        _has(t, "dondur", "donsun") and _has(t, "kare", "saniye", " sn") and not _has(t, "saga", "sola", "derece", "yan cevir"))
+    split = _has(t, "ikiye bol", "klibi bol", "buradan bol", "burada bol", "burdan bol", "bu anda bol", "videoyu bol",
+                 "bol burada", "ikiye ayir", "klibi ikiye", "split", "parcaya bol", "iki parcaya")
+    hook = _has(t, "hook", "en iyi ani basa", "en carpici", "dikkat cekici giris", "en iyi kismi basa", "en iyi yeri basa",
+                "en iyi ani one", "en heyecanli ani basa", "basa en iyi")
+    sansur = None
+    if _has(t, "sansur", "bulaniklastir", "pikselle", "piksel", "mozaik", "yuzu gizle", "yuzunu gizle", "yuzu kapat",
+            "plakayi gizle", "plakayi kapat", "plakayi bulanik", "yuzu bulanik", "gizle") or (
+            _has(t, "plaka", "yuz", "logoyu", "markayi", "ismi", "numarayi") and _has(t, "kapat", "bulanik", "siyah bant", "karala")):
+        sansur = ("piksel" if _has(t, "piksel", "mozaik") else "siyah" if _has(t, "siyah", "kapat", "karala")
+                  else "bulanik")
+        vfx = [v for v in vfx if v != "bulanik"]
+    lutk = lut.find(t) if _has(t, "lut", "renk paketi", "gorunum", "golden hour", "teal", "altin saat", "hollywood",
+                                 "filmik", "film lut") else None
+    if not lutk and _has(t, "lut"):
+        lutk = "?"
     tpos = None
     if not text_mode and _has(t, "yaziyi", "yazilari", "yazi ", "yazinin", "basligi", "metni") and not _has(t, "kayarak", "gelsin", "kaysin"):
         tpos = next((k for w, k in TEXT_POS if _has(t, w)), None)
     return {
+        "dondur": freeze,
+        "bol": split and not freeze,
+        "hook": hook,
+        "sansur": sansur,
+        "sansur_rm": _has(t, "sansuru kaldir", "sansurleri kaldir", "sansur olmasin", "bulanikligi kaldir"),
+        "netlik": _has(t, "podcast", "sesi netlestir", "sesi netles", "ses netligi", "konusmayi netlestir", "studyo sesi",
+                       "sesi iyilestir", "konusma sesini iyilestir", "net ses", "sesi temiz", "sesi profesyonel",
+                       "spiker sesi", "radyo sesi gibi net"),
+        "lut": lutk,
+        "renk_esitle": _has(t, "renkleri esitle", "renk esitle", "renkleri eslestir", "renk eslestir", "renkleri ayni",
+                            "renk uyumu", "renkleri uyumlu", "renkleri birbirine", "klip renklerini"),
+        "takip": _has(t, "akilli kadraj", "konuyu takip", "kadraj takip", "kadraji takip", "takip etsin", "otomatik kadraj",
+                      "yuzu takip", "kisiyi takip", "beni takip", "takip et", "kadraj otomatik"),
+        "srt": _has(t, "srt", "altyazi dosya", "altyaziyi indir", "altyaziyi disa aktar", "altyazi indir", "altyaziyi kaydet",
+                    "altyazi kaydet", "altyazi metni"),
+        "kuyruk": _has(t, "siraya ekle", "kuyruga ekle", "kuyruga al", "siraya al", "sonra kaydet", "kuyruga koy"),
         "rampa": rampa,
         "rampa_rm": _has(t, "rampayi kaldir", "rampa kaldir", "rampasini kaldir", "rampa olmasin", "rampalari kaldir"),
         "muzik_lib": mlib,
@@ -187,8 +223,8 @@ def intents(t, text_mode):
                                          and not _has(t, "yazi", "metin", "altyazi", "logo", "filigran", *STICKER_CTX)),
         "logo": _has(t, "logo", "filigran", "watermark"),
         "sil": _has(t, *SMART_SIL) and _has(t, "sil", "kes", "cikar", "at", "temizle", "kaldir", "kisalt", "yok et"),
-        "ozet": _has(t, *SMART_OZET) or (bool(re.search(NUM + r"\s*(?:sn|saniye)", t)) and _has(t, "shorts", "reels", "tiktok")
-                                         and _has(t, "cikar", "olustur", "hazirla", "kes")),
+        "ozet": not hook and (_has(t, *SMART_OZET) or (bool(re.search(NUM + r"\s*(?:sn|saniye)", t)) and _has(t, "shorts", "reels", "tiktok")
+                                         and _has(t, "cikar", "olustur", "hazirla", "kes"))),
         "beat": _has(t, *SMART_BEAT),
         "quality": next((q for words, q in ((("yuksek kalite", "4k", "en iyi kalite", "en yuksek kalite", "kaliteli kaydet",
                                                "kaliteyi artir", "kaliteyi yukselt"), "yuksek"),
@@ -282,7 +318,7 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
         else:
             s["sesefektler"], s["gecis_sesi"] = [], ""
             done.append("tüm ses efektleri kaldırıldı")
-    elif it["sfx"] and neg and _has(t, "kaldir", "sil", "cikar", "istemiyorum"):
+    elif it["sfx"] and neg and _has(t, "kaldir", "sil", "cikar", "istemiyorum") and not it["sansur_rm"]:
         before = len(s["sesefektler"])
         s["sesefektler"] = [e for e in s["sesefektler"] if e["ad"] not in it["sfx"]]
         if s["gecis_sesi"] in it["sfx"]:
@@ -549,6 +585,79 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
     # ------------------------------------------------ kapak
     if it["kapak"] and clips and not neg:
         action = "kapak"
+
+    # ------------------------------------------------ klip böl / kare dondur / hook
+    tt = at if at is not None else now
+    if (it["bol"] or it["dondur"]) and clips:
+        try:
+            if it["dondur"]:
+                m = re.search(r"(?<![\d.])(\d+(?:[.,]\d+)?)\s*(?:sn|saniye)(?!\s*(?:de|da|den|dan|ye|ya|ta|te)\b)(?!de|da|den|dan|ye|ya|ta|te)", t)
+                sure = float(m[1].replace(",", ".")) if m else 2.0
+                new, ci = editor.freeze_at(s, durs, tt, max(0.3, min(10.0, sure)))
+                done.append(f"{editor._t(tt)} anındaki kare {sure:g} sn donduruldu")
+            else:
+                new, ci = editor.split_at(s, durs, tt)
+                done.append(f"{ci + 1}. klip {editor._t(tt)} anından ikiye bölündü")
+            s["klipler"] = new["klipler"]
+            clips = s["klipler"]
+            durs = [dur_of(c["yol"]) for c in clips]
+            lay, total = editor.layout(s, durs)
+        except RuntimeError as e:
+            done.append(str(e).rstrip("."))
+    if it["hook"] and clips:
+        new, best = smart.hook(s, dur_of, 2.5)
+        if best:
+            s["klipler"] = new["klipler"]
+            done.append(f"en çarpıcı an ({best['ci'] + 1}. klip, {best['a']:g}–{best['b']:g} sn) başa kondu (hook)")
+        else:
+            done.append("öne çıkan bir an bulunamadı")
+
+    # ------------------------------------------------ sansür
+    if it["sansur_rm"] or (it["sansur"] and neg and not _has(t, "ekle", "koy", "yap", "plaka", "yuz", "logo", "marka", "isim",
+                                                             "numara", "bant", "gizle", "bulanik", "pikselle")):
+        s["sansurler"] = []
+        done.append("sansürler kaldırıldı")
+    elif it["sansur"] and clips:
+        b0, e0 = (rng if rng else (tt, tt + 3.0))
+        s["sansurler"].append({"bas": b0, "son": e0, "x": 0.35, "y": 0.3, "w": 0.3, "h": 0.22, "tip": it["sansur"]})
+        done.append(f"{editor.SANSUR_AD[it['sansur']].lower()} sansür kutusu ({b0:g}–{e0:g} sn); oynatıcının üstünde "
+                    f"sürükleyerek yerini ve boyutunu ayarla")
+
+    # ------------------------------------------------ ses netliği, renk, kadraj
+    if it["netlik"]:
+        s["ses"]["netlik"] = not neg
+        done.append("podcast sesi (netlik) " + ("açık" if s["ses"]["netlik"] else "kapalı"))
+    if it["lut"]:
+        if neg:
+            s["renk"]["lut"] = ""
+            done.append("LUT kaldırıldı")
+        else:
+            key = it["lut"]
+            if key == "?":
+                user = [x for x in lut.catalog() if x.get("kullanici")]
+                named = [x for x in user if _norm(Path(x["anahtar"]).stem) in scan]
+                key = (named or user or [{"anahtar": lut.PREFIX + "teal_orange"}])[0]["anahtar"]
+            s["renk"]["lut"] = key
+            m = re.search(r"%\s*(\d+)|(\d+)\s*%", raw)
+            if m:
+                s["renk"]["lut_guc"] = min(1.0, int(m[1] or m[2]) / 100)
+            done.append(f"LUT: {lut.name(key)}")
+    if it["renk_esitle"]:
+        s["renk_esitle"] = not neg
+        done.append("klip renkleri " + ("eşitlendi" if s["renk_esitle"] else "eşitleme kapalı"))
+    if it["takip"]:
+        if neg:
+            s["format"]["dolgu"] = "bulanik"
+            done.append("akıllı kadraj kapalı")
+        else:
+            s["format"]["dolgu"] = "takip"
+            if s["format"]["oran"] == "orijinal":
+                s["format"]["oran"] = "9:16"
+            done.append(f"akıllı kadraj: {s['format']['oran']} formatında kadraj konuyu takip ediyor")
+    if it["srt"]:
+        action = "srt"
+    if it["kuyruk"]:
+        action = "kuyruk"
 
     # ------------------------------------------------ kalite / çoklu dışa aktarma
     if it["quality"]:

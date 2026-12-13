@@ -1,3 +1,26 @@
+Sürüm 3.5.0: büyük güncelleme
+⚡ CANLI ÖNİZLEME
+• Kaydetmeden, anında önizleme: kesim, hız, renk, format, yazı, çıkartma, sansür, logo, müzik ve ses efektleri.
+🎯 AKILLI KADRAJ
+• Yatay videoyu dikeye çevirirken kadraj konuyu ve hareketi otomatik takip eder.
+🚀 EKRAN KARTIYLA KAYDETME
+• NVIDIA / Intel / AMD kodlayıcıları otomatik bulunur, kaydetme çok daha hızlı. Sorun olursa işlemciye döner.
+✂ YENİ KURGU ARAÇLARI
+• Klibi oynatıcıdaki anda ikiye böl, kareyi dondur, her klibin sesini ayrı ayarla.
+• Ses seviyesi eğrisi: belli anlarda sesi kıs / aç.
+🙈 SANSÜR
+• Yüz, plaka, ekran: bulanık, pikselli ya da siyah bant; yerini sürükleyerek ayarla.
+💬 ALTYAZI
+• Kelimeleri tek tek düzelt ya da sil; SRT dosyası olarak indir.
+🪝 HOOK
+• Videonun en çarpıcı anını otomatik başa koyar.
+🎙 PODCAST SESİ
+• Konuşmayı tek tıkla netleştirir.
+🎞 LUT VE RENK EŞİTLEME
+• 7 hazır renk paketi + kendi .cube dosyaların; farklı kameralardan gelen klipleri birbirine eşitle.
+⏳ KAYDETME SIRASI
+• Projeleri sıraya ekle, arka arkaya kaydedilsin; sen düzenlemeye devam et.
+
 Sürüm 3.4.0: büyük güncelleme + sade arayüz
 🪄 TEK TIKLA ŞABLONLAR
 • TikTok viral, Vlog, Futbol edit, Ürün tanıtımı, Doğum günü, Sinematik, Komik: format, geçiş, müzik, efekt ve altyazıyı birlikte ayarlar.

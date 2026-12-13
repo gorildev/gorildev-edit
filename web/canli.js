@@ -1,0 +1,335 @@
+// Gorildev Edit · Canlı önizleme
+// Kaydetmeden, tarayıcıda yaklaşık önizleme: klipleri sırayla oynatır, renk/format/yazı/çıkartma/sansür/logo
+// ve ilerleme çubuğunu üstüne çizer. Tam sonuç (geçişler, LUT, ses işlemleri) için "Önizle" yine render eder.
+const LIVE = {on: false, t: 0, playing: false, last: 0, raf: 0, src: "", fw: 0, fh: 0, W: 1080, H: 1920, drag: null};
+window.LIVE = LIVE;
+
+const LV_POS = {sol_ust: [0.2, 0.15], ust: [0.5, 0.15], sag_ust: [0.8, 0.15], sol: [0.2, 0.5], orta: [0.5, 0.5],
+  sag: [0.8, 0.5], sol_alt: [0.2, 0.8], alt: [0.5, 0.8], sag_alt: [0.8, 0.8]};
+const LV_SIZES = {"9:16": [1080, 1920], "16:9": [1920, 1080], "1:1": [1080, 1080], "4:5": [1080, 1350]};
+const LV_COLOR = {beyaz: "#ffffff", sari: "#FFD400", kirmizi: "#FF3030", yesil: "#22DD55", pembe: "#FF5FB0",
+  turuncu: "#FF8A00", mavi: "#2E9BFF", siyah: "#000000"};
+const LV_FILTER = {siyah_beyaz: "grayscale(1) contrast(1.12)", sepya: "sepia(1)", sinematik: "contrast(1.08) saturate(.9)",
+  sicak: "sepia(.25) saturate(1.1)", soguk: "hue-rotate(12deg) saturate(.95)", vintage: "sepia(.35) saturate(.85)",
+  canli: "saturate(1.45) contrast(1.08)", soluk: "contrast(.86) saturate(.7) brightness(1.04)",
+  dram: "contrast(1.3) saturate(.75) brightness(.97)"};
+const LV_LUT = {teal_orange: "contrast(1.1) saturate(1.15)", film: "contrast(1.05) sepia(.15)", mat: "contrast(.9) brightness(1.05) saturate(.85)",
+  altin: "sepia(.3) saturate(1.2)", gece: "hue-rotate(-15deg) saturate(.7) brightness(.85)", canli: "saturate(1.35)",
+  sb: "grayscale(1) contrast(1.2)"};
+const LV_VFX = {siyah_beyaz: "grayscale(1)", negatif: "invert(1)", bulanik: "blur(6px)", film: "sepia(.45) contrast(1.1)",
+  parlama: "brightness(1.25) saturate(1.2)", rgb: "saturate(1.6) hue-rotate(8deg)"};
+const lvCol = c => LV_COLOR[c] || c || "#fff";
+const lvClamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const lvMusicUrl = f => f.startsWith("kutuphane:") ? "/api/muzik/dinle?ad=" + encodeURIComponent(f) : "/api/media?yol=" + encodeURIComponent(f);
+
+function lvEnsure() {
+  if ($("#live")) return;
+  const box = document.createElement("div");
+  box.id = "live"; box.className = "live hidden";
+  box.innerHTML = `<div class="lv-area" id="lvArea"><div class="lv-frame" id="lvFrame">
+      <video id="lvBg" muted playsinline preload="auto"></video><video id="lvV" playsinline preload="auto"></video>
+      <div class="lv-fx" id="lvFx"></div><div class="lv-ov" id="lvOv"></div></div></div>
+    <div class="lv-bar"><button class="ghost sm" id="lvPlay" title="Oynat / durdur (Boşluk)">▶</button>
+      <input type="range" id="lvSeek" min="0" max="1" step="0.01" value="0"><span id="lvTime" class="hint"></span>
+      <span class="lv-tag" title="Tarayıcıda anında, yaklaşık önizleme. Geçişler, LUT ve ses işlemleri tam sonuçta (Önizle) görünür.">⚡ CANLI · yaklaşık</span>
+      <button class="ghost sm" id="lvClose" title="Canlı önizlemeyi kapat">✕</button></div>`;
+  $(".stage").appendChild(box);
+  LIVE.music = new Audio();
+  $("#lvPlay").onclick = () => lvToggle();
+  $("#lvClose").onclick = () => lvStop();
+  $("#lvSeek").addEventListener("input", e => { lvSeek(+e.target.value); });
+  $("#lvArea").addEventListener("click", e => { if (e.target.id === "lvArea" || e.target.id === "lvOv") lvToggle(); });
+  $("#lvOv").addEventListener("pointerdown", lvCensorDown);
+  window.addEventListener("pointermove", lvCensorMove);
+  window.addEventListener("pointerup", lvCensorUp);
+  window.addEventListener("resize", () => LIVE.on && lvLayout());
+  $("#lvV").addEventListener("loadedmetadata", () => lvSync(true));
+}
+
+function lvStart(t) {
+  if (!S.edit || !S.edit.klipler.length) return addMsg("bot", "Önce projeye bir klip ekle.");
+  lvEnsure();
+  $("#player").pause();
+  LIVE.on = true;
+  $("#live").classList.remove("hidden");
+  $("#stageImg").classList.add("hidden");
+  $("#stageEmpty").classList.add("hidden");
+  $("#btnLive") && $("#btnLive").classList.add("on");
+  $("#viewerName").textContent = "⚡ Canlı önizleme · " + S.edit.ad;
+  $("#viewerInfo").textContent = "kaydetmeden, anında";
+  if (t != null) LIVE.t = t;
+  LIVE.t = lvClamp(LIVE.t, 0, S.edit.cikis_suresi);
+  lvRefresh();
+  cancelAnimationFrame(LIVE.raf);
+  LIVE.last = performance.now();
+  LIVE.raf = requestAnimationFrame(lvTick);
+}
+function lvStop() {
+  if (!LIVE.on) return;
+  lvPause();
+  LIVE.on = false;
+  cancelAnimationFrame(LIVE.raf);
+  $("#live").classList.add("hidden");
+  $("#lvV").pause(); $("#lvBg").pause();
+  $("#btnLive") && $("#btnLive").classList.remove("on");
+  $("#viewerName").textContent = S.edit ? S.edit.ad : "Önizleme";
+  $("#viewerInfo").textContent = "";
+}
+function lvToggle() { LIVE.playing ? lvPause() : lvPlay(); }
+function lvPlay() {
+  if (!LIVE.on) return;
+  if (LIVE.t >= S.edit.cikis_suresi - 0.05) LIVE.t = 0;
+  LIVE.playing = true; LIVE.last = performance.now();
+  $("#lvPlay").textContent = "❚❚";
+  lvMusic(true);
+}
+function lvPause() {
+  LIVE.playing = false;
+  if ($("#lvPlay")) $("#lvPlay").textContent = "▶";
+  if ($("#lvV")) $("#lvV").pause();
+  if ($("#lvBg")) $("#lvBg").pause();
+  if (LIVE.music) LIVE.music.pause();
+}
+function lvSeek(t) {
+  if (!LIVE.on) return lvStart(t);
+  LIVE.t = lvClamp(t, 0, S.edit.cikis_suresi);
+  lvSync(true); lvMusic(true); lvDraw();
+}
+
+// çıktı boyutu ve ekrandaki kare
+function lvOutSize() {
+  const d = ed(), c0 = S.edit.klipler.find(c => !c.yok) || S.edit.klipler[0];
+  let [w, h] = (c0.boyut || "1280x720").split("x").map(Number);
+  if (!w || !h) [w, h] = [1280, 720];
+  if (d.dondur === 90 || d.dondur === 270) [w, h] = [h, w];
+  return LV_SIZES[d.format.oran] || [w, h];
+}
+function lvLayout() {
+  const [W, H] = lvOutSize(), area = $("#lvArea").getBoundingClientRect();
+  const sc = Math.min((area.width - 8) / W, (area.height - 8) / H);
+  LIVE.W = W; LIVE.H = H; LIVE.fw = Math.max(40, W * sc); LIVE.fh = Math.max(40, H * sc);
+  const f = $("#lvFrame");
+  f.style.width = LIVE.fw + "px"; f.style.height = LIVE.fh + "px";
+}
+
+// durum değişince katmanları yeniden kur
+function lvRefresh() {
+  if (!LIVE.on || !S.edit) return;
+  if (!S.edit.klipler.length) return lvStop();
+  lvLayout();
+  const d = ed(), fw = LIVE.fw, fh = LIVE.fh, m = Math.min(fw, fh), T = S.edit.cikis_suresi;
+  $("#lvSeek").max = Math.max(0.1, T);
+  const ov = [];
+  // logo
+  if (d.logo.dosya) {
+    const k = d.logo.konum, mg = 0.03;
+    const pos = `${k.includes("sag") ? "right" : "left"}:${k === "orta" ? 50 : mg * 100}%;${k.includes("alt") ? "bottom" : "top"}:${k === "orta" ? 50 : mg * 100}%;${k === "orta" ? "transform:translate(-50%,-50%);" : ""}`;
+    ov.push(`<img class="lv-logo" src="/api/media?yol=${encodeURIComponent(d.logo.dosya)}" style="${pos}width:${d.logo.boyut}%;opacity:${d.logo.opaklik}">`);
+  }
+  // katmanlar (resimler gerçek, videolar çerçeve olarak)
+  d.katmanlar.forEach((k, i) => {
+    const tam = k.konum === "tam", wpc = tam ? 100 : k.boyut, mg = 3;
+    const pos = tam ? "left:0;top:0;height:100%;" : `${k.konum.includes("sag") ? "right" : "left"}:${k.konum === "orta" ? 50 - wpc / 2 : mg}%;${k.konum.includes("alt") ? "bottom" : "top"}:${k.konum === "orta" ? 30 : mg}%;`;
+    const img = /\.(png|jpe?g|webp|bmp|gif)$/i.test(k.yol);
+    ov.push(`<div class="lv-it lv-layer" data-a="${k.bas}" data-b="${k.son > k.bas ? k.son : 1e9}" style="${pos}width:${wpc}%;opacity:${k.opaklik}">${img
+      ? `<img src="/api/media?yol=${encodeURIComponent(k.yol)}">` : `<div class="lv-ph">🎬 ${esc(k.yol.split("/").pop())}${k.yesil_ekran ? " · yeşil ekran" : ""}</div>`}</div>`);
+  });
+  // yazılar
+  d.yazilar.forEach((y, i) => {
+    const fs = Math.max(8, y.boyut * m / 1080), kn = y.konum;
+    let x = kn.startsWith("sol") ? 0.06 : kn.startsWith("sag") ? 0.94 : 0.5, tx = kn.startsWith("sol") ? "0" : kn.startsWith("sag") ? "-100%" : "-50%";
+    let yy = ["ust", "sol_ust", "sag_ust"].includes(kn) ? 0.10 : ["alt", "sol_alt", "sag_alt"].includes(kn) ? 0.84 : 0.5;
+    let ty = ["ust", "sol_ust", "sag_ust"].includes(kn) ? "0" : ["alt", "sol_alt", "sag_alt"].includes(kn) ? "-100%" : "-50%";
+    if (y.x >= 0) { x = y.x; tx = "-50%"; }
+    if (y.y >= 0) { yy = y.y; ty = "-50%"; }
+    ov.push(`<div class="lv-it lv-txt s-${y.stil} a-${y.animasyon}" data-a="${y.bas}" data-b="${y.son > y.bas ? y.son : 1e9}" style="left:${x * 100}%;top:${yy * 100}%;--tx:${tx};--ty:${ty};font-size:${fs}px;color:${lvCol(y.renk)};--c:${lvCol(y.renk)}">${esc(y.metin)}</div>`);
+  });
+  // çıkartmalar
+  d.cikartmalar.forEach((c, i) => {
+    const [px, py] = LV_POS[c.konum] || [0.5, 0.5], x = c.x >= 0 ? c.x : px, y = c.y >= 0 ? c.y : py;
+    const w = c.boyut / 100 * m * (c.ad === "abone" ? 2.2 : 1);
+    const inner = c.ad === "geri_sayim" ? `<span class="lv-cd" style="font-size:${w * 0.8}px" data-cd="${c.son}"></span>`
+      : `<img src="/api/cikartma?ad=${encodeURIComponent(c.ad)}&px=${Math.min(512, Math.round(w * 2))}${c.metin ? "&metin=" + encodeURIComponent(c.metin) : ""}" style="width:${w}px">`;
+    ov.push(`<div class="lv-it lv-stk a-${c.animasyon}" data-a="${c.bas}" data-b="${c.son > c.bas ? c.son : T}" style="left:${x * 100}%;top:${y * 100}%">${inner}</div>`);
+  });
+  // ilerleme çubuğu
+  const il = d.ilerleme;
+  if (il.aktif) ov.push(`<div class="lv-prog" style="${il.konum === "ust" ? "top" : "bottom"}:0;height:${Math.max(2, il.kalinlik * m / 1080)}px;background:${lvCol(il.renk)}" id="lvProg"></div>`);
+  // sansür kutuları (sürüklenebilir)
+  d.sansurler.forEach((s, i) => ov.push(`<div class="lv-it lv-cs t-${s.tip}" data-a="${s.bas}" data-b="${s.son}" data-cs="${i}" style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%;height:${s.h * 100}%" title="Sansür · sürükle → taşı · köşeyi sürükle → boyutla"><i class="lv-rs" data-rs="1"></i></div>`));
+  if (d.altyazi.aktif) ov.push(`<div class="lv-capnote">💬 Altyazı tam önizlemede görünür</div>`);
+  $("#lvOv").innerHTML = ov.join("");
+  lvSync(true); lvMusic(true); lvDraw();
+}
+
+// çıktı zamanı → klip ve kaynak zamanı
+function lvLocate(t) {
+  const K = S.edit.klipler;
+  let i = 0;
+  for (let k = 0; k < K.length; k++) if (t >= K[k].bas - 1e-3) i = k;
+  const c = K[i], sc = ed().klipler[i] || {};
+  if (c.kare >= 0) return {i, c, sc, src: c.kare, rate: 0, freeze: true};
+  const kept = c.parcalar.reduce((s, [a, b]) => s + (b - a), 0) || 0.01;
+  let off = lvClamp((t - c.bas) * kept / Math.max(0.01, c.uzunluk), 0, kept - 0.01);
+  if (sc.ters) off = kept - off;
+  let acc = 0, src = c.parcalar.length ? c.parcalar[0][0] : 0;
+  for (const [a, b] of c.parcalar) { if (off <= acc + (b - a)) { src = a + (off - acc); break; } acc += b - a; src = b; }
+  return {i, c, sc, src, rate: kept / Math.max(0.01, c.uzunluk), ters: !!sc.ters};
+}
+function lvVolKey(t) {
+  const ks = (ed().ses_anahtar || []).slice().sort((a, b) => a.zaman - b.zaman);
+  if (!ks.length) return 1;
+  let v = ks[0].seviye;
+  for (let k = 0; k + 1 < ks.length; k++) {
+    const a = ks[k], b = ks[k + 1];
+    v += (b.seviye - a.seviye) * lvClamp((t - a.zaman) / Math.max(0.05, b.zaman - a.zaman), 0, 1);
+  }
+  return Math.max(0, v);
+}
+function lvSync(force) {
+  if (!LIVE.on || !S.edit) return;
+  const v = $("#lvV"), bg = $("#lvBg"), L = lvLocate(LIVE.t), d = ed();
+  const url = "/api/media?yol=" + encodeURIComponent(L.c.yol);
+  if (LIVE.src !== url) { LIVE.src = url; v.src = url; bg.src = url; return; }
+  if (v.readyState < 1) return;
+  const smooth = LIVE.playing && !L.freeze && !L.ters;
+  if (smooth) {
+    v.playbackRate = lvClamp(L.rate, 0.25, 4);
+    if (force || Math.abs(v.currentTime - L.src) > 0.3) v.currentTime = L.src;
+    if (v.paused) v.play().catch(() => {});
+  } else {
+    if (!v.paused) v.pause();
+    if ((force || Math.abs(v.currentTime - L.src) > 0.04) && !v.seeking) v.currentTime = L.src;
+  }
+  v.muted = !!(d.ses.sessiz || L.sc.sessiz);
+  v.volume = lvClamp((d.ses.seviye ?? 1) * (L.sc.seviye ?? 1) * lvVolKey(LIVE.t), 0, 1);
+  const blurBg = d.format.dolgu === "bulanik" && d.format.oran !== "orijinal";
+  bg.style.display = blurBg ? "block" : "none";
+  if (blurBg) {
+    if (smooth) { bg.playbackRate = v.playbackRate; if (bg.paused) bg.play().catch(() => {}); if (Math.abs(bg.currentTime - v.currentTime) > 0.5) bg.currentTime = v.currentTime; }
+    else { bg.pause(); if (Math.abs(bg.currentTime - L.src) > 0.1 && !bg.seeking) bg.currentTime = L.src; }
+  } else bg.pause();
+  LIVE.cur = L;
+}
+function lvMusic(force) {
+  const a = LIVE.music, f = ed().muzik.dosya;
+  if (!a) return;
+  if (!f || !LIVE.playing) { a.pause(); return; }
+  const url = lvMusicUrl(f);
+  if (a.dataset.u !== url) { a.dataset.u = url; a.src = url; }
+  a.volume = lvClamp(ed().muzik.seviye, 0, 1);
+  const want = a.duration ? LIVE.t % a.duration : LIVE.t;
+  if (force || Math.abs(a.currentTime - want) > 0.4) { try { a.currentTime = want; } catch (e) {} }
+  if (a.paused) a.play().catch(() => {});
+}
+
+function lvTick(now) {
+  if (!LIVE.on) return;
+  const dt = Math.min(0.25, (now - LIVE.last) / 1000);
+  LIVE.last = now;
+  if (LIVE.playing && S.edit) {
+    const prev = LIVE.t;
+    LIVE.t += dt;
+    for (const e of ed().sesefektler) if (e.zaman > prev && e.zaman <= LIVE.t) {
+      const au = new Audio(/[\/.]/.test(e.ad) ? "/api/media?yol=" + encodeURIComponent(e.ad) : "/api/sfx/dinle?ad=" + encodeURIComponent(e.ad));
+      au.volume = lvClamp(e.seviye ?? 1, 0, 1); au.play().catch(() => {});
+    }
+    if (LIVE.t >= S.edit.cikis_suresi) { LIVE.t = S.edit.cikis_suresi; lvPause(); }
+    lvSync(false);
+    if (Math.random() < 0.05) lvMusic(false);
+  }
+  lvDraw();
+  LIVE.raf = requestAnimationFrame(lvTick);
+}
+
+// her karede: görünürlük, renk, efektler
+function lvDraw() {
+  if (!LIVE.on || !S.edit) return;
+  const t = LIVE.t, d = ed(), T = S.edit.cikis_suresi, L = LIVE.cur || lvLocate(t);
+  $("#lvSeek").value = t;
+  $("#lvTime").textContent = `${fmtT(t)} / ${fmtT(T)}`;
+  // renk ve görüntü
+  const r = d.renk, f = [];
+  if (LV_FILTER[r.filtre]) f.push(LV_FILTER[r.filtre]);
+  const lk = (r.lut || "").replace("yerlesik:", "");
+  if (r.lut && (r.lut_guc ?? 1) > 0.25) f.push(LV_LUT[lk] || "contrast(1.05)");
+  if (r.parlaklik) f.push(`brightness(${(1 + r.parlaklik).toFixed(3)})`);
+  if (r.kontrast !== 1) f.push(`contrast(${r.kontrast})`);
+  if (r.doygunluk !== 1) f.push(`saturate(${r.doygunluk})`);
+  if (r.sicaklik < 6400) f.push(`sepia(${Math.min(0.6, (6500 - r.sicaklik) / 7000).toFixed(2)})`);
+  if (r.sicaklik > 6600) f.push(`hue-rotate(${Math.min(25, (r.sicaklik - 6500) / 250).toFixed(1)}deg)`);
+  let flash = 0, shake = 0, zoom = 1;
+  for (const e of d.efektler) {
+    const end = e.son > e.bas ? e.son : (MOMENTARY[e.ad] ? e.bas + 0.4 : T + 1);
+    if (t < e.bas || t > end) continue;
+    if (LV_VFX[e.ad]) f.push(LV_VFX[e.ad]);
+    if (e.ad === "flas") flash = Math.max(flash, 1 - (t - e.bas) / Math.max(0.1, end - e.bas));
+    if (e.ad === "sallanma" || e.ad === "glitch") shake = 6 * (e.guc || 1);
+    if (e.ad === "zoom_vurus") zoom = 1 + 0.15 * (1 - (t - e.bas) / Math.max(0.1, end - e.bas));
+  }
+  const v = $("#lvV"), rot = d.dondur || 0, side = rot === 90 || rot === 270;
+  const fit = ["kirp", "takip"].includes(d.format.dolgu) && d.format.oran !== "orijinal" ? "cover" : "contain";
+  const z = (d.yakinlastir || 1) * zoom, sx = (d.aynala ? -1 : 1) * z, sy = (d.dikey_cevir ? -1 : 1) * z;
+  const jx = shake ? (Math.random() - 0.5) * shake : 0, jy = shake ? (Math.random() - 0.5) * shake : 0;
+  v.style.objectFit = fit;
+  v.style.width = (side ? LIVE.fh : LIVE.fw) + "px"; v.style.height = (side ? LIVE.fw : LIVE.fh) + "px";
+  v.style.left = ((LIVE.fw - (side ? LIVE.fh : LIVE.fw)) / 2) + "px"; v.style.top = ((LIVE.fh - (side ? LIVE.fw : LIVE.fh)) / 2) + "px";
+  v.style.transform = `translate(${jx}px,${jy}px) rotate(${rot}deg) scale(${sx},${sy})`;
+  v.style.filter = f.join(" ");
+  $("#lvBg").style.filter = f.join(" ") + " blur(18px) brightness(.7)";
+  // solma, flaş, vinyet
+  const so = d.solma, fade = Math.max(so.giris && t < so.giris ? 1 - t / so.giris : 0, so.cikis && t > T - so.cikis ? (t - (T - so.cikis)) / so.cikis : 0);
+  const fx = $("#lvFx");
+  fx.style.background = flash > 0 ? `rgba(255,255,255,${(flash * 0.85).toFixed(2)})` : fade > 0 ? `rgba(0,0,0,${lvClamp(fade, 0, 1).toFixed(2)})` : "transparent";
+  fx.style.boxShadow = r.vinyet ? `inset 0 0 ${LIVE.fw * 0.25}px ${LIVE.fw * 0.08}px rgba(0,0,0,.75)` : "none";
+  // katmanlar
+  for (const el of $("#lvOv").children) {
+    if (el.dataset.a == null) continue;
+    const on = t >= +el.dataset.a && t <= +el.dataset.b;
+    const drag = LIVE.drag && LIVE.drag.el === el;
+    const ghost = !on && el.dataset.cs != null && !LIVE.playing;      // durakken tüm sansür kutuları düzenlenebilir
+    el.style.display = on || drag || ghost ? "" : "none";
+    if (el.dataset.cs != null) el.classList.toggle("off", ghost && !drag);
+    if (on) {
+      const k = t - +el.dataset.a;
+      el.style.setProperty("--k", k.toFixed(3));
+      const cd = el.querySelector("[data-cd]");
+      if (cd) cd.textContent = Math.max(1, Math.ceil(+cd.dataset.cd - t));
+      if (el.classList.contains("a-pop")) el.style.setProperty("--s", (k < 0.12 ? 0.35 + 0.77 * k / 0.12 : 1 + 0.12 * Math.exp(-(k - 0.12) * 14)).toFixed(3));
+      else if (el.classList.contains("a-zipla")) el.style.setProperty("--jy", (-0.06 * LIVE.fh * Math.abs(Math.sin(k * 8)) * Math.exp(-k * 1.4)).toFixed(1) + "px");
+      else if (el.classList.contains("a-salla")) el.style.setProperty("--r", (0.16 * Math.sin(k * 7)).toFixed(3) + "rad");
+      else if (el.classList.contains("a-kay_sol") || el.classList.contains("a-kay_sag")) el.style.setProperty("--jx", ((el.classList.contains("a-kay_sol") ? -1 : 1) * LIVE.fw * Math.pow(Math.max(0, 1 - k / 0.4), 3)).toFixed(1) + "px");
+      else if (el.classList.contains("a-kay_asagi")) el.style.setProperty("--jy", (0.2 * LIVE.fh * Math.pow(Math.max(0, 1 - k / 0.4), 3)).toFixed(1) + "px");
+      else if (el.classList.contains("a-solarak")) el.style.opacity = lvClamp(Math.min(k / 0.5, (+el.dataset.b - t) / 0.5), 0, 1);
+    }
+  }
+  const pr = $("#lvProg");
+  if (pr) pr.style.width = `${(100 * t / Math.max(0.1, T)).toFixed(2)}%`;
+  if (typeof lyPlayhead === "function") lyPlayhead();
+}
+
+// sansür kutusunu sürükle / boyutla
+function lvCensorDown(e) {
+  const el = e.target.closest("[data-cs]");
+  if (!el || e.button !== 0) return;
+  e.preventDefault(); e.stopPropagation();
+  lvPause();
+  const i = +el.dataset.cs, s = ed().sansurler[i];
+  LIVE.drag = {el, i, x0: e.clientX, y0: e.clientY, s0: {...s}, rs: !!e.target.dataset.rs};
+}
+function lvCensorMove(e) {
+  const D = LIVE.drag;
+  if (!D) return;
+  const dx = (e.clientX - D.x0) / LIVE.fw, dy = (e.clientY - D.y0) / LIVE.fh, s = ed().sansurler[D.i], o = D.s0;
+  if (!s) return;
+  if (D.rs) { s.w = +lvClamp(o.w + dx, 0.03, 1 - o.x).toFixed(4); s.h = +lvClamp(o.h + dy, 0.03, 1 - o.y).toFixed(4); }
+  else { s.x = +lvClamp(o.x + dx, 0, 1 - o.w).toFixed(4); s.y = +lvClamp(o.y + dy, 0, 1 - o.h).toFixed(4); }
+  Object.assign(D.el.style, {left: s.x * 100 + "%", top: s.y * 100 + "%", width: s.w * 100 + "%", height: s.h * 100 + "%"});
+  D.moved = true;
+}
+function lvCensorUp() {
+  const D = LIVE.drag;
+  if (!D) return;
+  LIVE.drag = null;
+  if (D.moved) edQueueSave(D.rs ? "Sansür kutusu boyutlandı" : "Sansür kutusu taşındı");
+}

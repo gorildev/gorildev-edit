@@ -17,7 +17,7 @@ from flask import Flask, jsonify, request, send_file, abort, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, sfx, updater, style as stylemod  # noqa: E402
-from studio import cikartma, kapak, muzik, sablonlar  # noqa: E402
+from studio import cikartma, donanim, kapak, lut, muzik, sablonlar, smart  # noqa: E402
 
 config.ensure_dirs()
 stylemod.ensure_defaults()
@@ -28,6 +28,10 @@ app = Flask(__name__, static_folder=None)
 def _warm_library():
     """Hazır müzik parçalarını arka planda önceden üretir (ilk dinleme beklemesin)."""
     time.sleep(8)
+    try:
+        donanim.detect()                     # ekran kartı kodlayıcısı var mı (bir kez, önbelleğe yazılır)
+    except Exception:
+        traceback.print_exc()
     for k in muzik.KUTUPHANE:
         try:
             muzik.path(k)
@@ -43,10 +47,10 @@ JOBS = {}
 _job_lock = threading.Lock()  # aynı anda tek ağır iş
 
 
-def start_job(kind, fn, stil_id=None):
+def start_job(kind, fn, stil_id=None, ad=None):
     jid = uuid.uuid4().hex[:8]
     job = {"id": jid, "tur": kind, "stil_id": stil_id, "durum": "bekliyor", "yuzde": 0, "mesaj": "Sırada...",
-           "log": [], "sonuc": None, "hata": None, "basladi": time.time()}
+           "log": [], "sonuc": None, "hata": None, "basladi": time.time(), "ad": ad}
     JOBS[jid] = job
 
     def progress(p, msg):
@@ -59,6 +63,9 @@ def start_job(kind, fn, stil_id=None):
 
     def runner():
         with _job_lock:
+            if job.get("iptal"):
+                job["durum"], job["mesaj"] = "iptal", "İptal edildi"
+                return
             job["durum"] = "calisiyor"
             try:
                 job["sonuc"] = fn(progress, log)
@@ -113,7 +120,7 @@ def _files(paths, kind):
     out = []
     ready = media.ffmpeg_ready()
     for f in paths:
-        info = media.probe(f) if ready else {}
+        info = media.probe(f) if ready and kind != "lut" else {}
         out.append({"ad": f.name, "yol": _rel(f), "sure": round(info.get("duration", 0), 1),
                     "boyut": f"{info.get('width', 0)}x{info.get('height', 0)}" if kind not in ("muzik", "sfx") else "", "resim": f.suffix.lower() in config.IMAGE_EXT,
                     "mb": round(f.stat().st_size / 1e6, 1), "zaman": f.stat().st_mtime})
@@ -159,7 +166,7 @@ def state():
                     "muzik_secili": m.name if m else None, "muzik_ayar": s.get("muzik"),
                     "whisper_model": captions.model_name(), "whisper_boyutlar": captions.MODEL_SIZES,
                     "veri_klasoru": str(config.DATA), "bilesenler": addons.STATUS, "guncelleme": updater.info(),
-                    "isler": sorted(JOBS.values(), key=lambda j: -j["basladi"])[:5]})
+                    "isler": sorted(JOBS.values(), key=lambda j: -j["basladi"])[:5], "donanim": donanim.info()})
 
 
 @app.get("/api/media")
@@ -218,6 +225,8 @@ def open_folder():
 @app.post("/api/settings")
 def settings():
     data = {k: v for k, v in request.json.items() if k in ("api_key", "muzik", "whisper_model")}
+    if request.json.get("donanim") in ("oto", "kapali"):
+        data["donanim"] = request.json["donanim"]
     config.save_settings(data)
     return jsonify({"ok": True, "ai": ai.available()})
 
@@ -566,7 +575,7 @@ def _edit_payload(rel, d=None):
     for i, (c, inf) in enumerate(zip(st["klipler"], infos)):
         klipler.append({"ad": Path(c["yol"]).name, "yol": c["yol"], "sure": round(inf["duration"], 2),
                         "boyut": f"{inf['width']}x{inf['height']}", "ses": inf["has_audio"], "yok": bool(inf.get("yok")),
-                        "parcalar": editor.keep_segments(c, inf["duration"]), **lay[i]})
+                        "parcalar": editor.keep_segments(c, inf["duration"]), "kare": c["kare"], **lay[i]})
     first = Path(st["klipler"][0]["yol"]).name if st["klipler"] else Path(rel).name
     return {"kaynak": rel, "ad": first if len(st["klipler"]) <= 1 else f"{first} + {len(st['klipler']) - 1} klip",
             "durum": st, "klipler": klipler, "ozet": editor.summary(st), "cikis_suresi": round(total, 2),
@@ -607,7 +616,7 @@ def edit_undo():
     return jsonify({**_edit_payload(rel, d), "etiket": label})
 
 
-def _edit_job(rel, preview, formatlar=None, kalite=None):
+def _edit_job(rel, preview, formatlar=None, kalite=None, tur=None, ad=None):
     if not media.ffmpeg_ready() and addons.STATUS.get("ffmpeg", {}).get("durum") == "indiriliyor":
         raise RuntimeError("FFmpeg daha iniyor, birkaç saniye sonra tekrar dene.")
     st = editor.load(rel)["durum"]
@@ -630,7 +639,7 @@ def _edit_job(rel, preview, formatlar=None, kalite=None):
         progress(100, f"Bitti: {len(outs)} video kaydedildi")
         return {"cikti": _rel(outs[0]), "ad": ", ".join(o.name for o in outs), "ciktilar": [_rel(o) for o in outs],
                 "sure": round(total, 2), "onizleme": False}
-    return start_job("duzenle_onizleme" if preview else "duzenle", work)
+    return start_job(tur or ("duzenle_onizleme" if preview else "duzenle"), work, ad=ad)
 
 
 def _kapak_job(rel, baslik="", renk="sari", konum="alt", stk=None):
@@ -680,6 +689,139 @@ def edit_sablon():
     return jsonify({**_edit_payload(rel, d), "mesaj": f"{sablonlar.SABLONLAR[key][0]} şablonu uygulandı. Beğenmezsen ↶ ile geri al."})
 
 
+def _state_op(fn, label):
+    """Durumu değiştiren hızlı işlemler (böl, dondur, hook) için ortak gövde."""
+    b = request.json
+    rel = _edit_key(b["yol"])
+    d = editor.load(rel)
+    st = d["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Projede klip yok."}), 400
+    durs = [_dur_of(c["yol"]) for c in st["klipler"]]
+    try:
+        new, msg = fn(st, durs, b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    d = editor.save(rel, _fix_state(editor.normalize(new)), label)
+    return jsonify({**_edit_payload(rel, d), "mesaj": msg})
+
+
+@app.post("/api/edit/bol")
+def edit_split():
+    def fn(st, durs, b):
+        new, ci = editor.split_at(st, durs, float(b.get("zaman") or 0))
+        return new, f"✂ {ci + 1}. klip ikiye bölündü. Artık iki parçayı ayrı ayrı düzenleyebilirsin."
+    return _state_op(fn, "Klip bölündü")
+
+
+@app.post("/api/edit/dondur")
+def edit_freeze():
+    def fn(st, durs, b):
+        sure = max(0.3, min(10.0, float(b.get("sure") or 2)))
+        new, ci = editor.freeze_at(st, durs, float(b.get("zaman") or 0), sure)
+        return new, f"⏸ Kare {sure:g} saniye donduruldu ({ci + 1}. klip)."
+    return _state_op(fn, "Kare donduruldu")
+
+
+@app.post("/api/edit/hook")
+def edit_hook():
+    def fn(st, durs, b):
+        new, best = smart.hook(st, _dur_of, max(1.0, min(5.0, float(b.get("sure") or 2.5))))
+        if not best:
+            raise RuntimeError("Öne çıkan bir an bulunamadı.")
+        return new, (f"🪝 En çarpıcı an ({best['ci'] + 1}. klip, {best['a']:g}–{best['b']:g} sn) videonun başına "
+                     f"kondu, ardından flaş geçişle video başlıyor.")
+    return _state_op(fn, "Hook: en iyi an başa")
+
+
+@app.post("/api/edit/kelimeler")
+def edit_words():
+    rel = _edit_key(request.json["yol"])
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Projede klip yok."}), 400
+
+    def work(progress, log):
+        progress(10, "Konuşma yazıya dökülüyor...")
+        ws = editor.caption_words(st, editor.clip_infos(st), log, overrides=False)
+        kw = st["altyazi"]["kelimeler"]
+        return {"kelimeler": [{"w": w["w"], "bas": w["bas"], "son": w["son"], "k": w["k"],
+                               "yeni": kw.get(w["k"])} for w in ws], "altyazi_kelimeler": True}
+    return jsonify(start_job("kelimeler", work))
+
+
+@app.post("/api/edit/srt")
+def edit_srt():
+    rel = _edit_key(request.json["yol"])
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Projede klip yok."}), 400
+    return jsonify(_srt_job(st))
+
+
+def _srt_job(st):
+    def work(progress, log):
+        progress(10, "Konuşma yazıya dökülüyor...")
+        out, n = editor.write_srt(st, log)
+        return {"cikti": _rel(out), "ad": out.name, "srt": True, "satir": n}
+    return start_job("srt", work)
+
+
+KUYRUK = []
+
+
+@app.post("/api/edit/kuyruk")
+def queue_add():
+    b = request.json
+    rel = _edit_key(b["yol"])
+    d = editor.load(rel)
+    st = d["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Projede klip yok."}), 400
+    name = b.get("ad") or _edit_payload(rel, d)["ad"]
+    fm = [f for f in (b.get("formatlar") or []) if f in editor.ORANLAR]
+    try:
+        job = _edit_job(rel, False, fm or None, b.get("kalite") or st["cikis"]["kalite"], tur="kuyruk",
+                        ad=name + (f" · {', '.join(fm)}" if fm else ""))
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    KUYRUK.append(job["id"])
+    del KUYRUK[:-30]
+    return jsonify({"is": job, "kuyruk": _queue()})
+
+
+def _queue():
+    out = []
+    for jid in KUYRUK:
+        j = JOBS.get(jid)
+        if j:
+            out.append({k: j[k] for k in ("id", "ad", "durum", "yuzde", "mesaj", "sonuc", "hata", "basladi")})
+    return out
+
+
+@app.get("/api/kuyruk")
+def queue_list():
+    return jsonify({"kuyruk": _queue()})
+
+
+@app.post("/api/kuyruk/iptal")
+def queue_cancel():
+    jid = request.json.get("id")
+    j = JOBS.get(jid)
+    if j and j["durum"] == "bekliyor":
+        j["iptal"] = True
+        j["durum"], j["mesaj"] = "iptal", "İptal edildi"
+    elif jid in KUYRUK and j and j["durum"] in ("bitti", "hata", "iptal"):
+        KUYRUK.remove(jid)
+    return jsonify({"kuyruk": _queue()})
+
+
+@app.post("/api/donanim/denetle")
+def hw_check():
+    donanim.detect(force=True)
+    return jsonify(donanim.info())
+
+
 @app.post("/api/edit/render")
 def edit_render():
     b = request.json
@@ -713,6 +855,15 @@ def edit_command():
     job = None
     want = ("kaydet" if action in ("kaydet", "kaydet_hepsi") else
             "onizle" if action == "onizle" or (b.get("oto_onizle") and changed) else None)
+    if action == "srt":
+        job, want = _srt_job(d["durum"]), None
+    if action == "kuyruk":
+        try:
+            job = _edit_job(rel, False, None, None, tur="kuyruk", ad=_edit_payload(rel, d)["ad"])
+            KUYRUK.append(job["id"])
+        except RuntimeError as e:
+            reply += f"\n⚠️ {e}"
+        want = None
     if action == "kapak":
         import re as _re
         q = _re.search(r"[\"“”'‘’«](.+?)[\"“”'‘’»]", text)
@@ -738,7 +889,8 @@ def sfx_list():
                     "ses_efektleri": editor.SES_EFEKT_AD, "hareketler": editor.HAREKET_AD, "konumlar": editor.KONUM_AD,
                     "rampalar": editor.RAMPA_AD, "yazi_konumlari": editor.YAZI_KONUM_AD,
                     "altyazi_stilleri": editor.ALTYAZI_STIL_AD, "muzik": muzik.catalog(), "cikartmalar": cikartma.catalog(),
-                    "sablonlar": sablonlar.catalog()})
+                    "sablonlar": sablonlar.catalog(), "lutler": lut.catalog(), "dolgular": editor.DOLGU_AD,
+                    "sansur_tipleri": editor.SANSUR_AD})
 
 
 @app.get("/api/cikartma")

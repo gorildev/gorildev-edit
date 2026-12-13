@@ -147,7 +147,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
     add_verb = _has(t, "ekle", "koy", "birlestir", "ardina", "arkasina", "pesine", "getir", "yanina")
     if add_verb and not text_mode and not (it["layer"] or it["logo"] or it["sfx"] or it["vfx"] or it["gecis_sesi"]
                                            or it["cikartma"] or it["sablon"] or it["ilerleme"] or it["kapak"]
-                                           or it["muzik_lib"] or it["rampa"]):
+                                           or it["muzik_lib"] or it["rampa"] or it["hook"] or it["sansur"]
+                                           or it["dondur"] or it["bol"] or it["lut"] or it["takip"] or it["kuyruk"]):
         pos = n
         g0 = clips[1]["gecis"] if n > 1 else "kesme"       # yeni klipler mevcut geçişi alsın
 
@@ -339,7 +340,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         for i in targets:
             clips[i]["ters"] = on
         done.append(f"{tpre}tersten oynatma " + ("açık" if on else "kapalı"))
-    if _has(t, "dondur", "cevir") and not _has(t, "ters cevir", "yaziya", "tersine"):
+    if _has(t, "dondur", "cevir") and not _has(t, "ters cevir", "yaziya", "tersine") and not it["dondur"]:
         deg = re.search(r"(90|180|270)\s*(?:derece)?", t)
         if _has(t, "duzelt", "sifirla", "eski haline", "duz yap"):
             s["dondur"] = 0
@@ -375,7 +376,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
     if _has(t, "bulanik arka", "bulanik kenar", "blur arka", "arka plani bulanik", "arkasi bulanik"):
         s["format"]["dolgu"] = "bulanik"
         done.append("bulanık arka plan")
-    elif _has(t, "siyah bant", "siyah kenar", "siyah serit", "siyah dolgu", "kenarlar siyah"):
+    elif _has(t, "siyah bant", "siyah kenar", "siyah serit", "siyah dolgu", "kenarlar siyah") and not it["sansur"]:
         s["format"]["dolgu"] = "siyah"
         done.append("siyah kenarlar")
     elif _has(t, "kirparak", "tam ekran", "doldur", "ekrani kapla", "kenar kalmasin"):
@@ -445,7 +446,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
     elif _has(t, "daha soguk", "sogut", "mavi ton"):
         r["sicaklik"] = int(_clip(r["sicaklik"] + 1200, 2000, 12000))
         done.append("ton soğutuldu")
-    if _has(t, "keskin", "netlestir", "net yap"):
+    if _has(t, "keskin", "netlestir", "net yap") and not it["netlik"]:
         r["keskinlik"] = 0.0 if neg else round(_clip(r["keskinlik"] + 0.6, 0, 2), 2)
         done.append("keskinlik " + ("kapalı" if neg else f"{r['keskinlik']:g}"))
     if _has(t, "vinyet", "kenarlari karart"):
@@ -582,6 +583,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         elif _has(t, "sil", "kaldir", "cikar"):
             fx.append({"eski": qs[0], "yeni": ""})
             done.append(f'altyazıdan "{qs[0]}" silinecek')
+    elif _has(t, "altyazi", "alt yazi") and it["srt"]:
+        c = None
     elif _has(t, "altyazi", "alt yazi"):
         c = s["altyazi"]
         stil = next((k for w, k in ((("kutulu", "capcut", "kutu"), "kutu"), (("neon", "parlayan"), "neon"),
@@ -637,6 +640,10 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
         reply = "Videoyu kaydediyorum."
     elif action == "kapak":
         reply = "Kapak resmi hazırlanıyor: videodaki en iyi kareyi seçip başlığı yazıyorum."
+    elif action == "srt":
+        reply = "Altyazı dosyası (.srt) hazırlanıyor; Çıktılar klasörüne kaydedeceğim."
+    elif action == "kuyruk":
+        reply = "Video kaydetme sırasına eklendi. Sıradaki işler bitince otomatik kaydedilecek."
     elif action == "kaydet_hepsi":
         reply = "Videoyu 9:16, 16:9 ve 1:1 formatlarında kaydediyorum."
     elif action == "onizle":
@@ -657,5 +664,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                  "• Efektler: \"4. saniyede glitch\", \"geçişlere zoom efekti\", \"eski film efekti\", \"yavaş yakınlaş\"\n"
                  "• Katman: \"yeşil ekran ekle\", \"b_roll'u sağ üst köşeye koy\", \"logo ekle\"\n"
                  "• Yazı: \"başa daktilo ile 'Merhaba' yazısı\", \"yazıları neon yap\"\n"
+                 "• Kurgu: \"burada ikiye böl\", \"kareyi 2 saniye dondur\", \"hook ekle\", \"akıllı kadraj\"\n"
+                 "• \"yüzü bulanıklaştır\", \"podcast sesi yap\", \"teal orange lut\", \"renkleri eşitle\", \"altyazıyı srt indir\", \"sıraya ekle\"\n"
                  "• \"önizle\", \"kaydet\", \"yüksek kalitede kaydet\", \"tüm formatlarda kaydet\"")
     return s, reply, action
