@@ -750,6 +750,32 @@ def edit_words():
     return jsonify(start_job("kelimeler", work))
 
 
+@app.route("/api/pano", methods=["GET", "POST"])
+def clipboard():
+    from studio import pano
+    try:
+        if request.method == "POST":
+            pano.write(str((request.json or {}).get("metin", ""))[:200000])
+            return jsonify({"ok": True})
+        return jsonify({"metin": pano.read()})
+    except Exception as e:
+        return jsonify({"hata": f"Panoya erişilemedi: {e}"}), 500
+
+
+@app.post("/api/edit/sansur_iz")
+def edit_censor_track():
+    rel = _edit_key(request.json["yol"])
+    st = editor.load(rel)["durum"]
+    if not st["klipler"] or not any(x["takip"] for x in st["sansurler"]):
+        return jsonify({"hata": "Takip edilen sansür kutusu yok."}), 400
+
+    def work(progress, log):
+        from studio import sansur_iz
+        progress(10, "Sansür kutuları nesneyi takip ediyor...")
+        return {"iz": {str(i): p for i, p in sansur_iz.tracks(st, editor.clip_infos(st), log).items()}, "sansur_iz": True}
+    return jsonify(start_job("sansur_iz", work))
+
+
 @app.post("/api/edit/srt")
 def edit_srt():
     rel = _edit_key(request.json["yol"])
@@ -1070,8 +1096,11 @@ def main():
     if "--tarayici" not in sys.argv and "--sunucu" not in sys.argv:
         try:
             import webview
-            webview.create_window("Gorildev Edit", url, width=1520, height=940, min_size=(1150, 720),
-                                  background_color="#0f1115")
+            win = dict(width=1520, height=940, min_size=(1150, 720), background_color="#0f1115")
+            try:                                  # metin seçilebilsin (kopyala / yapıştır)
+                webview.create_window("Gorildev Edit", url, text_select=True, **win)
+            except TypeError:                     # çok eski pywebview
+                webview.create_window("Gorildev Edit", url, **win)
             webview.start()
             return
         except Exception as e:

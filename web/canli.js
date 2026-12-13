@@ -1,7 +1,8 @@
 // Gorildev Edit · Canlı önizleme
 // Kaydetmeden, tarayıcıda yaklaşık önizleme: klipleri sırayla oynatır, renk/format/yazı/çıkartma/sansür/logo
 // ve ilerleme çubuğunu üstüne çizer. Tam sonuç (geçişler, LUT, ses işlemleri) için "Önizle" yine render eder.
-const LIVE = {on: false, t: 0, playing: false, last: 0, raf: 0, src: "", fw: 0, fh: 0, W: 1080, H: 1920, drag: null};
+const LIVE = {on: false, t: 0, playing: false, last: 0, raf: 0, src: "", fw: 0, fh: 0, W: 1080, H: 1920, drag: null,
+  iz: {}, izBusy: false, izT: null};
 window.LIVE = LIVE;
 
 const LV_POS = {sol_ust: [0.2, 0.15], ust: [0.5, 0.15], sag_ust: [0.8, 0.15], sol: [0.2, 0.5], orta: [0.5, 0.5],
@@ -158,7 +159,9 @@ function lvRefresh() {
   // sansür kutuları (sürüklenebilir)
   d.sansurler.forEach((s, i) => ov.push(`<div class="lv-it lv-cs t-${s.tip}" data-a="${s.bas}" data-b="${s.son}" data-cs="${i}" style="left:${s.x * 100}%;top:${s.y * 100}%;width:${s.w * 100}%;height:${s.h * 100}%" title="Sansür · sürükle → taşı · köşeyi sürükle → boyutla"><i class="lv-rs" data-rs="1"></i></div>`));
   if (d.altyazi.aktif) ov.push(`<div class="lv-capnote">💬 Altyazı tam önizlemede görünür</div>`);
+  ov.push(`<div class="lv-iznote hidden" id="lvIzNote">🎯 Kutular nesneyi takip ediyor…</div>`);
   $("#lvOv").innerHTML = ov.join("");
+  lvTrackMaybe();
   lvSync(true); lvMusic(true); lvDraw();
 }
 
@@ -289,7 +292,16 @@ function lvDraw() {
     const drag = LIVE.drag && LIVE.drag.el === el;
     const ghost = !on && el.dataset.cs != null && !LIVE.playing;      // durakken tüm sansür kutuları düzenlenebilir
     el.style.display = on || drag || ghost ? "" : "none";
-    if (el.dataset.cs != null) el.classList.toggle("off", ghost && !drag);
+    if (el.dataset.cs != null) {
+      el.classList.toggle("off", ghost && !drag);
+      const i = +el.dataset.cs, s = ed().sansurler[i], p = !drag && s && lvPath(i);
+      const at = p && lvPathAt(p, lvClamp(t, s.bas, s.son));
+      if (!drag && s) {
+        const x = at ? Math.min(at[1], 1 - s.w) : s.x, y = at ? Math.min(at[2], 1 - s.h) : s.y;
+        el.style.left = x * 100 + "%"; el.style.top = y * 100 + "%";
+        el.classList.toggle("trk", !!at);
+      }
+    }
     if (on) {
       const k = t - +el.dataset.a;
       el.style.setProperty("--k", k.toFixed(3));
@@ -308,6 +320,52 @@ function lvDraw() {
   if (typeof lyPlayhead === "function") lyPlayhead();
 }
 
+// ---- sansür takibi: kutunun yolunu sunucudan al
+function lvGeoSig() { const d = ed(); return JSON.stringify([d.klipler, d.format, d.dondur, d.aynala, d.dikey_cevir, d.yakinlastir]); }
+function lvBoxSig(s) { return lvGeoSig() + JSON.stringify([s.bas, s.son, s.x, s.y, s.w, s.h, s.an]); }
+function lvPath(i) {
+  const s = ed().sansurler[i], z = LIVE.iz[i];
+  return s && s.takip && z && z.sig === lvBoxSig(s) ? z.path : null;
+}
+function lvTrackMaybe() {
+  if (!LIVE.on || !S.edit) return;
+  const need = ed().sansurler.some((s, i) => s.takip && !lvPath(i));
+  if (!need) return;
+  clearTimeout(LIVE.izT);
+  LIVE.izT = setTimeout(async () => {
+    if (LIVE.izBusy || !LIVE.on) return;
+    try { lvTrackWatch(await api("/api/edit/sansur_iz", {yol: S.edit.kaynak})); } catch (e) {}
+  }, 700);
+}
+function lvTrackWatch(job) {
+  if (!job || !job.id) return;
+  LIVE.izBusy = true;
+  const sigs = ed().sansurler.map(lvBoxSig), note = () => $("#lvIzNote");
+  note() && note().classList.remove("hidden");
+  const poll = async () => {
+    let j;
+    try { j = await api(`/api/job/${job.id}`); } catch (e) { LIVE.izBusy = false; return; }
+    if (j.durum === "bekliyor" || j.durum === "calisiyor") return setTimeout(poll, 600);
+    LIVE.izBusy = false;
+    note() && note().classList.add("hidden");
+    if (j.durum === "bitti" && j.sonuc) {
+      for (const [i, path] of Object.entries(j.sonuc.iz)) LIVE.iz[i] = {sig: sigs[+i], path};
+      lvDraw();
+      lvTrackMaybe();                                   // bu arada kutu değiştiyse yeniden hesapla
+    } else if (j.durum === "hata") addMsg("bot", "⚠️ Sansür takibi yapılamadı: " + (j.hata || "").slice(0, 200));
+  };
+  poll();
+}
+function lvPathAt(path, t) {
+  if (!path.length) return null;
+  if (t <= path[0][0]) return path[0];
+  for (let k = 1; k < path.length; k++) if (path[k][0] >= t) {
+    const [t0, x0, y0] = path[k - 1], [t1, x1, y1] = path[k], q = (t - t0) / Math.max(1e-3, t1 - t0);
+    return [t, x0 + (x1 - x0) * q, y0 + (y1 - y0) * q];
+  }
+  return path[path.length - 1];
+}
+
 // sansür kutusunu sürükle / boyutla
 function lvCensorDown(e) {
   const el = e.target.closest("[data-cs]");
@@ -315,7 +373,8 @@ function lvCensorDown(e) {
   e.preventDefault(); e.stopPropagation();
   lvPause();
   const i = +el.dataset.cs, s = ed().sansurler[i];
-  LIVE.drag = {el, i, x0: e.clientX, y0: e.clientY, s0: {...s}, rs: !!e.target.dataset.rs};
+  const s0 = {...s, x: parseFloat(el.style.left) / 100, y: parseFloat(el.style.top) / 100};
+  LIVE.drag = {el, i, x0: e.clientX, y0: e.clientY, s0, rs: !!e.target.dataset.rs};
 }
 function lvCensorMove(e) {
   const D = LIVE.drag;
@@ -331,5 +390,11 @@ function lvCensorUp() {
   const D = LIVE.drag;
   if (!D) return;
   LIVE.drag = null;
-  if (D.moved) edQueueSave(D.rs ? "Sansür kutusu boyutlandı" : "Sansür kutusu taşındı");
+  if (!D.moved) return;
+  const s = ed().sansurler[D.i];
+  if (s) {
+    if (D.rs) { s.x = D.s0.x; s.y = D.s0.y; }
+    s.an = +lvClamp(LIVE.t, s.bas, s.son).toFixed(2);       // kutunun nesneye oturduğu an: takip buradan başlar
+  }
+  edQueueSave(D.rs ? "Sansür kutusu boyutlandı" : "Sansür kutusu taşındı");
 }

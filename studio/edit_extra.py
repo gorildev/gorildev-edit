@@ -18,7 +18,8 @@ VFX_WORDS = (
     (("flas efekt", "flash efekt", "beyaz flas", "flas patlat", "flas ver", "flash ver", "flas at"), "flas"),
     (("glitch",), "glitch"),
     (("rgb", "renk kaymasi", "kromatik"), "rgb"),
-    (("bulaniklastir", "bulanik efekt", "bulaniklik efekt", "blur efekt", "bulaniklik ver"), "bulanik"),
+    (("bulaniklastir", "bulanik efekt", "bulaniklik efekt", "blur efekt", "bulaniklik ver", "videoyu bulanik",
+      "goruntuyu bulanik", "her seyi bulanik"), "bulanik"),
     (("negatif",), "negatif"),
     (("eski film", "film efekt", "film greni", "grain", "kumlanma", "eski kamera"), "film"),
     (("parlama", "glow", "isilti", "parilti"), "parlama"),
@@ -166,9 +167,15 @@ def intents(t, text_mode):
     hook = _has(t, "hook", "en iyi ani basa", "en carpici", "dikkat cekici giris", "en iyi kismi basa", "en iyi yeri basa",
                 "en iyi ani one", "en heyecanli ani basa", "basa en iyi")
     sansur = None
-    if _has(t, "sansur", "bulaniklastir", "pikselle", "piksel", "mozaik", "yuzu gizle", "yuzunu gizle", "yuzu kapat",
-            "plakayi gizle", "plakayi kapat", "plakayi bulanik", "yuzu bulanik", "gizle") or (
-            _has(t, "plaka", "yuz", "logoyu", "markayi", "ismi", "numarayi") and _has(t, "kapat", "bulanik", "siyah bant", "karala")):
+    obj = _has(t, *SANSUR_NESNE)
+    whole = _has(t, "videoyu bulanik", "goruntuyu bulanik", "videoyu bulaniklastir", "goruntuyu bulaniklastir",
+                 "tum videoyu bulanik", "her seyi bulanik") and not obj
+    if not whole and not _has(t, "arka plan", "arkaplan", "kenarlar", "bulanik arka") and (
+            _has(t, "sansur", "pikselle", "mozaik", "yuzu gizle", "yuzunu gizle", "yuzu kapat", "plakayi gizle",
+                 "plakayi kapat", "plakayi bulanik", "yuzu bulanik")
+            or (_has(t, "bulaniklastir", "gizle") and not _has(t, "yaziyi", "yazilari", "altyazi"))
+            or (obj and _has(t, "kapat", "bulanik", "siyah bant", "karala", "piksel", "gizle", "gorunmesin",
+                             "belli olmasin", "okunmasin", "gozukmesin"))):
         sansur = ("piksel" if _has(t, "piksel", "mozaik") else "siyah" if _has(t, "siyah", "kapat", "karala")
                   else "bulanik")
         vfx = [v for v in vfx if v != "bulanik"]
@@ -184,6 +191,7 @@ def intents(t, text_mode):
         "bol": split and not freeze,
         "hook": hook,
         "sansur": sansur,
+        "sansur_n": _censor_count(t) if sansur else 0,
         "sansur_rm": _has(t, "sansuru kaldir", "sansurleri kaldir", "sansur olmasin", "bulanikligi kaldir"),
         "netlik": _has(t, "podcast", "sesi netlestir", "sesi netles", "ses netligi", "konusmayi netlestir", "studyo sesi",
                        "sesi iyilestir", "konusma sesini iyilestir", "net ses", "sesi temiz", "sesi profesyonel",
@@ -250,6 +258,26 @@ def _pick_file(scan, files, prefer=None, exts=None):
         if pf:
             return pf[0]
     return cand[0] if cand else None
+
+
+SANSUR_NESNE = ("plaka", "yuz", "logo", "marka", "isim", "numara", "urun", "sise", "kutu", "parlatici", "firca",
+                "elindeki", "elinde", "elimdeki", "elimde", "telefon", "ekrani", "etiket", "tabela", "adres", "kart",
+                "nesne", "esya", "kutuyu", "paket", "kavanoz", "bardak", "kalem", "sprey", "cilali", "boya", "deterjan",
+                "sampuan", "krem", "parfum", "kimlik", "belge", "kagit", "plakasi", "yuzunu", "yuzleri", "kisiyi",
+                "kisileri", "insanlari", "cocugu", "cocuklari", "dovme", "sigara", "silah", "bicak", "para")
+WHOLE_VIDEO = ("video boyunca", "boyunca", "tum video", "butun video", "videonun tamami", "videonun hepsi", "bastan sona",
+               "bastan sonuna", "her yerde", "surekli", "tum sure", "hep ", "en bastan en sona", "baslangictan sona")
+
+
+def _censor_count(t):
+    """"lastik parlatıcı ve fırçaya sansür" → 2 kutu (fiilden önceki "ve" / virgüller)."""
+    m = re.search(r"\b(sansur\w*|bulanik\w*|pikselle\w*|gizle\w*|kapat\w*|karala\w*|mozaik\w*)", t)
+    head = t[:m.start()] if m else t
+    head = re.sub(r"\bve\s+(sonra|ardindan)\b", " ", head)
+    head = re.sub(r"[\d.,]+\s*(?:\.?\s*(?:sn|saniye\w*))?\s*(?:ve|ile|-)\s*[\d.,]+", " ", head)   # "4 ile 8 arası"
+    head = re.sub(r"(?<=\d),(?=\d)", ".", head)
+    n = 1 + len(re.findall(r"\sve\s", head)) + len(re.findall(r",\s*\D", head))
+    return max(1, min(4, n))
 
 
 def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, simdi, text_mode, done):
@@ -454,7 +482,7 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
                 done.append(f"{'yeşil ekran' if green else 'resim içinde resim'}: {Path(f).name} ({editor.KONUM_AD[konum]}, {b:g}. sn'den)")
 
     # ------------------------------------------------ logo
-    if it["logo"]:
+    if it["logo"] and not (it["sansur"] and not _has(t, "logo ekle", "logomu", "logo koy", "filigran")):
         lg = s["logo"]
         if neg and _has(t, "kaldir", "sil", "cikar", "istemiyorum"):
             lg["dosya"] = ""
@@ -618,10 +646,23 @@ def apply(it, t, scan, raw, s, refs, n, dur_of, music_files, videos, gorseller, 
         s["sansurler"] = []
         done.append("sansürler kaldırıldı")
     elif it["sansur"] and clips:
-        b0, e0 = (rng if rng else (tt, tt + 3.0))
-        s["sansurler"].append({"bas": b0, "son": e0, "x": 0.35, "y": 0.3, "w": 0.3, "h": 0.22, "tip": it["sansur"]})
-        done.append(f"{editor.SANSUR_AD[it['sansur']].lower()} sansür kutusu ({b0:g}–{e0:g} sn); oynatıcının üstünde "
-                    f"sürükleyerek yerini ve boyutunu ayarla")
+        if rng and not _has(t, *WHOLE_VIDEO):
+            b0, e0 = rng
+        elif at is not None and not _has(t, *WHOLE_VIDEO):
+            b0, e0 = at, min(total, at + 3.0)
+        else:                                         # zaman söylenmediyse ya da "video boyunca": tüm video
+            b0, e0 = 0.0, round(total, 2)
+        k = it["sansur_n"]
+        w = 0.3 if k == 1 else 0.22
+        xs = [0.35] if k == 1 else [0.08 + i * (0.84 - w) / (k - 1) for i in range(k)]
+        for x in xs:
+            s["sansurler"].append({"bas": b0, "son": e0, "x": round(x, 3), "y": 0.32, "w": w, "h": 0.22,
+                                   "tip": it["sansur"], "takip": True, "an": b0})
+        ad = editor.SANSUR_AD[it["sansur"]].lower()
+        sure = "tüm video boyunca" if b0 == 0 and e0 >= total - 0.05 else f"{b0:g}–{e0:g} sn"
+        done.append(f"{str(k) + ' ' if k > 1 else ''}{ad} sansür kutusu eklendi ({sure}). Nesnenin videoda nerede "
+                    f"olduğunu kendim bulamıyorum: ⚡ Canlı önizlemede {'her kutuyu kendi nesnesinin' if k > 1 else 'kutuyu nesnenin'} "
+                    f"üstüne sürükle (köşesinden boyutlandır). Sonra kutu nesneyi kendisi takip eder")
 
     # ------------------------------------------------ ses netliği, renk, kadraj
     if it["netlik"]:

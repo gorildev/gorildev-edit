@@ -617,3 +617,25 @@ button.x:hover{color:var(--danger);background:#ff5a6a14}
 .cs-add input,.clip-tools input{width:58px;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:4px 6px;color:inherit}
 .cs-row select,.vk-add select,.txt-row select{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:3px 6px;color:inherit;font-size:12px;width:auto;min-width:96px}
 .cs-add .accent{flex:1;white-space:nowrap}
+
+/* ---------- 3.5.1 seçilebilir metin, kopyala/yapıştır */
+.chat-log,.chat-log *,.msg,.msg *{-webkit-user-select:text;user-select:text}
+input,textarea{-webkit-user-select:text;user-select:text}
+.chat-input textarea{flex:1;resize:none;min-height:44px;max-height:160px;line-height:1.45;font:inherit;font-size:13.5px;color:inherit;
+  background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 16px;outline:none;overflow-y:auto}
+.chat-input textarea:focus{border-color:var(--accent);box-shadow:var(--ring)}
+.msg{position:relative}
+.msg .mact{position:absolute;top:-10px;right:8px;display:none;gap:4px;-webkit-user-select:none;user-select:none}
+.msg:hover .mact{display:flex}
+.msg .mact button{font-size:11px;padding:1px 7px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer}
+.msg .mact button:hover{color:var(--text,#fff);border-color:var(--accent)}
+.ctxmenu{position:fixed;z-index:1000;min-width:170px;background:var(--panel,#151924);border:1px solid var(--line);border-radius:10px;
+  box-shadow:0 10px 30px #000a;padding:4px;-webkit-user-select:none;user-select:none}
+.ctxmenu button{display:flex;justify-content:space-between;gap:18px;width:100%;text-align:left;background:none;border:none;color:inherit;
+  padding:7px 10px;border-radius:7px;font-size:13px;cursor:pointer}
+.ctxmenu button:hover:not(:disabled){background:#ffffff12}
+.ctxmenu button:disabled{opacity:.4;cursor:default}
+.ctxmenu kbd{color:var(--muted);font-size:11px;font-family:inherit}
+.lv-cs.trk{outline-color:#3ad29f}
+.lv-iznote{position:absolute;left:50%;top:8px;transform:translateX(-50%);font-size:11px;color:#fff;background:#000a;padding:3px 9px;border-radius:10px;pointer-events:none;white-space:nowrap}
+button.on[data-cstakip]{background:#3ad29f26;border-color:#3ad29f}

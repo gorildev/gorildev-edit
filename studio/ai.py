@@ -175,13 +175,16 @@ Alanlar:
 - ses.netlik: podcast/stüdyo sesi (konuşmayı netleştirir, uğultuyu ve sert "s" seslerini azaltır).
 - ses_anahtar: ses seviyesi anahtar kareleri, ÇIKTI zamanında [{zaman, seviye (0–2)}]; aralar yumuşakça geçer.
 - sansurler: sansür kutuları [{bas, son, x, y, w, h (0–1 arası, sol üst köşe + genişlik/yükseklik), tip bulanik/piksel/siyah}].
-  Yer söylenmezse x 0.35, y 0.3, w 0.3, h 0.22 kullan.
+  Yer söylenmezse x 0.35, y 0.3, w 0.3, h 0.22 kullan. takip true ise kutu nesneyi (elde tutulan ürün, yüz...) izler;
+  an: x/y'nin doğru olduğu an. Sansür ASLA "yapamam" denecek bir şey değildir: kutuyu ekle, kullanıcıya canlı
+  önizlemede kutuyu nesnenin üstüne sürüklemesini söyle.
 
 Kurallar: Sadece istenen şeyi değiştir, gerisini olduğu gibi koru. Göreli komutlarda ("ilk 3 saniyeyi sil") mevcut kırpmayı
 hesaba kat. eylem: kullanıcı kaydetmek/dışa aktarmak/bitirmek istiyorsa "kaydet", birden fazla formatta (dikey + yatay +
 kare) kaydetmek istiyorsa "kaydet_hepsi", kapak (thumbnail) resmi istiyorsa "kapak", sonucu görmek istiyorsa "onizle", son değişikliği geri almak istiyorsa "geri",
 yoksa "yok". Kullanıcı zaman söylemeden efekt / ses efekti eklerse oynatıcının o anki konumunu kullan. Cevabı kısa, samimi Türkçe ver ve ne yaptığını söyle.
-Yapamayacağın bir şey istenirse (ör. nesne silme) bunu nazikçe söyle ve en yakın seçeneği öner."""
+Yapamayacağın bir şey istenirse (ör. nesneyi videodan tamamen silmek) bunu nazikçe söyle ve en yakın seçeneği öner
+(ör. sansür kutusu). Anlamadığın bir komutta "anlayamadım" deme; en makul yorumu uygula ve ne yaptığını söyle."""
 
 
 def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_of, gorseller=(), simdi=None):
@@ -198,7 +201,7 @@ def interpret_edit(command, state, clip_info, music_files, videos, secili, dur_o
         return local()
     it = intents(_norm(command), False)
     if (it["sil"] or it["ozet"] or it["beat"] or it["sablon"] or it["kapak"] or it["bol"] or it["dondur"]
-            or it["hook"] or it["srt"] or it["kuyruk"]):                  # analiz / zaman / iş: yerelde
+            or it["hook"] or it["srt"] or it["kuyruk"] or it["sansur"] or it["sansur_rm"]):                  # analiz / zaman / iş: yerelde
         return local()
     schema = {"type": "object", "properties": {
         "durum": editor.json_schema(), "cevap": {"type": "string"},

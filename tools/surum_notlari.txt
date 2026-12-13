@@ -1,3 +1,13 @@
+Sürüm 3.5.1: sansür ve kopyala/yapıştır düzeltmeleri
+🙈 SANSÜR ARTIK NESNEYİ TAKİP EDİYOR
+• "Elindeki ürüne ve fırçaya video boyunca sansür koy, bulanık kalsın" gibi komutlar artık anlaşılıyor; her nesne için ayrı kutu.
+• Kutuyu bir kez nesnenin üstüne sürükle; kutu nesneyi video boyunca kendisi takip eder (🎯 ile aç/kapat).
+• Zaman söylenmezse sansür tüm videoya uygulanır. "videoyu bulanık yap" tüm videoya bulanıklık verir.
+📋 KOPYALA / YAPIŞTIR
+• Sohbetteki yazılar seçilebilir; sağ tık menüsü: kes, kopyala, yapıştır, tümünü seç.
+• Mesajların üstünde ⧉ kopyala ve ✎ "komutu geri al, düzenle" düğmeleri.
+• Komut kutusu çok satırlı (Shift+Enter yeni satır).
+
 Sürüm 3.5.0: büyük güncelleme
 ⚡ CANLI ÖNİZLEME
 • Kaydetmeden, anında önizleme: kesim, hız, renk, format, yazı, çıkartma, sansür, logo, müzik ve ses efektleri.

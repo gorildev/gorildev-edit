@@ -607,13 +607,13 @@ $("#btnLearn").onclick = async () => {
 // --------------------------------------------------------------- sohbet
 function addMsg(who, text, src) {
   const log = $("#chatLog");
-  log.insertAdjacentHTML("beforeend", `<div class="msg ${who}">${esc(text)}${src ? `<span class="src">${src}</span>` : ""}</div>`);
+  log.insertAdjacentHTML("beforeend", `<div class="msg ${who}"><span class="mt">${esc(text)}</span>${src ? `<span class="src">${src}</span>` : ""}<span class="mact"><button data-mcopy="1" title="Kopyala">⧉</button>${who === "user" ? `<button data-medit="1" title="Komut kutusuna geri al, düzenle">✎</button>` : ""}</span></div>`);
   log.scrollTop = log.scrollHeight;
 }
 async function send() {
   const text = $("#chatText").value.trim();
   if (!text) return;
-  $("#chatText").value = "";
+  $("#chatText").value = ""; chatGrow();
   if (S.mode === "duzenle") return edSend(text);
   addMsg("user", `[${st().ad}] ${text}`);
   $("#btnSend").disabled = true;
@@ -627,7 +627,16 @@ async function send() {
   $("#btnSend").disabled = false;
 }
 $("#btnSend").onclick = send;
-$("#chatText").addEventListener("keydown", e => { if (e.key === "Enter") send(); });
+$("#chatText").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+function chatGrow() { const c = $("#chatText"); c.style.height = "auto"; c.style.height = Math.min(160, c.scrollHeight + 2) + "px"; }
+$("#chatText").addEventListener("input", chatGrow);
+$("#chatLog").addEventListener("click", e => {
+  const m = e.target.closest(".msg");
+  if (!m) return;
+  const txt = m.querySelector(".mt").textContent.replace(/^\[✂️ [^\]]*\] /, "");
+  if (e.target.closest("[data-mcopy]")) { panoYaz(txt); e.target.textContent = "✓"; setTimeout(() => { e.target.textContent = "⧉"; }, 1200); }
+  if (e.target.closest("[data-medit]")) { const c = $("#chatText"); c.value = txt; chatGrow(); c.focus(); c.setSelectionRange(txt.length, txt.length); }
+});
 
 // --------------------------------------------------------------- ayarlar
 $("#btnSettings").onclick = () => {
@@ -1020,8 +1029,8 @@ function renderEdInspector() {
     const cs = d.sansurler || [], stip = Object.entries(cat.sansur_tipleri || {bulanik: "Bulanık", piksel: "Pikselli", siyah: "Siyah bant"});
     html += grp(`🙈 Sansür (yüz, plaka, ekran) ${cs.length ? `<span class="cnt">${cs.length}</span>` : ""}`, `<div class="chips">${stip.map(([k, l]) => `<button class="chip ${k === (S.csTip || "bulanik") ? "on" : ""}" data-cstip="${k}">${l}</button>`).join("")}</div>
       <div class="row gap6 cs-add"><input type="number" id="csSn" min="0.5" step="0.5" value="${S.csSn || 3}" title="Süre (sn)"><span class="hint">sn</span><button class="accent sm" data-cs-add="1">＋ ${fmtT(simdiOut())} anına sansür ekle</button></div>
-      ${cs.map((x, i) => `<div class="cs-row"><span class="grow">🙈 ${fmtT(x.bas)}–${fmtT(x.son)}</span><select data-k="sansurler.${i}.tip">${optList(stip, x.tip)}</select><button class="ghost sm" data-csgo="${i}" title="Canlı önizlemede göster ve düzenle">✥</button><button class="ghost sm x" data-csdel="${i}">✕</button></div>`).join("")}
-      <div class="hint">Kutunun yerini ve boyutunu ⚡ Canlı önizlemede sürükleyerek ayarla; süresini alttaki şeritte değiştir.</div>`, "sansur");
+      ${cs.map((x, i) => `<div class="cs-row"><span class="grow">🙈 ${fmtT(x.bas)}–${fmtT(x.son)}</span><select data-k="sansurler.${i}.tip">${optList(stip, x.tip)}</select><button class="ghost sm ${x.takip ? "on" : ""}" data-cstakip="${i}" title="${x.takip ? "Kutu nesneyi takip ediyor (kapatmak için tıkla)" : "Kutu sabit (nesneyi takip etsin diye tıkla)"}">🎯</button><button class="ghost sm" data-csgo="${i}" title="Canlı önizlemede göster ve düzenle">✥</button><button class="ghost sm x" data-csdel="${i}">✕</button></div>`).join("")}
+      <div class="hint">⚡ Canlı önizlemede nesnenin göründüğü bir anda kutuyu nesnenin üstüne sürükle, köşesinden boyutlandır. 🎯 açıkken kutu nesneyi video boyunca kendisi takip eder. Süresini alttaki şeritte değiştir.</div>`, "sansur");
     const gor = (S.state.klasorler.gorsel || {dosyalar: []}).dosyalar;
     const vids = S.state.klasorler.ham.dosyalar;
     const lyFiles = [...gor.map(f => [f.yol, (f.resim ? "🖼 " : "🎬 ") + f.ad]), ...vids.map(f => [f.yol, "🎞 " + f.ad])];
@@ -1416,14 +1425,16 @@ $("#edInspector").addEventListener("click", async e => {
   if (ct) { S.csTip = ct.dataset.cstip; return renderEdInspector(); }
   if (e.target.closest("[data-cs-add]")) {
     const z = simdiOut(), sn = S.csSn = Math.max(0.5, +$("#csSn").value || 3), T = S.edit.cikis_suresi;
-    ed().sansurler.push({bas: z, son: +Math.min(T, z + sn).toFixed(2), x: 0.35, y: 0.3, w: 0.3, h: 0.22, tip: S.csTip || "bulanik"});
+    ed().sansurler.push({bas: z, son: +Math.min(T, z + sn).toFixed(2), x: 0.35, y: 0.3, w: 0.3, h: 0.22, tip: S.csTip || "bulanik", takip: true, an: z});
     edQueueSave(`Sansür: ${fmtT(z)}`);
     if (!(window.LIVE && LIVE.on)) lvStart(z);
     addMsg("bot", "🙈 Sansür kutusu eklendi. ⚡ Canlı önizlemede kutuyu yüzün / plakanın üstüne sürükle, köşesinden boyutlandır.");
     return;
   }
+  const ctk = e.target.closest("[data-cstakip]");
+  if (ctk) { const x = ed().sansurler[+ctk.dataset.cstakip]; x.takip = !x.takip; return edQueueSave(x.takip ? "Sansür: nesneyi takip et" : "Sansür: sabit kutu"); }
   const cg = e.target.closest("[data-csgo]");
-  if (cg) { const x = ed().sansurler[+cg.dataset.csgo]; return lvStart(x ? x.bas + 0.01 : null); }
+  if (cg) { const x = ed().sansurler[+cg.dataset.csgo]; return lvStart(x ? (x.an ?? x.bas) + 0.01 : null); }
   const cd = e.target.closest("[data-csdel]");
   if (cd) { ed().sansurler.splice(+cd.dataset.csdel, 1); return edQueueSave("Sansür kaldırıldı"); }
   if (e.target.id === "btnQueue") {
@@ -1607,6 +1618,7 @@ async function edRender(preview, quiet) {
 }
 function watchEdJob(job) {
   if (job.tur === "kapak") return watchJob(job, "Kapak", showKapak);
+  if (job.tur === "sansur_iz") return lvTrackWatch(job);
   if (job.tur === "kuyruk") { S.kuyruk = [...(S.kuyruk || []).filter(j => j.id !== job.id), job]; renderQueue(); return qPoll(); }
   if (job.tur === "srt") return watchJob(job, "Altyazı dosyası", res => { addMsg("bot", `📄 SRT kaydedildi: ${res.ad} (${res.satir} satır)\nÇıktılar klasöründe. YouTube / TikTok'a altyazı olarak yükleyebilirsin.`); refresh(); });
   if (job.tur === "kelimeler") return watchJob(job, "Altyazı kelimeleri", res => {
@@ -1634,12 +1646,13 @@ async function edSend(text) {
   if (!S.edit) return addMsg("bot", "Önce soldaki klasörlerden düzenlemek istediğin videoya tıkla, sonra komutunu yaz.");
   $("#btnSend").disabled = true;
   try {
-    const before = S.edit.klipler.length;
+    const before = S.edit.klipler.length, csBefore = ed().sansurler.length;
     const r = await api("/api/edit/command", {yol: S.edit.kaynak, metin: text, secili: S.edClip, simdi: simdiOut(), oto_onizle: $("#chkAutoPrev").checked && !S.busy});
     addMsg("bot", r.cevap, r.kaynak_ai === "claude" ? "Claude" : "Yerel asistan");
     if (r.klipler.length > before) S.edClip = r.klipler.length - 1;
     applyEdit(r);
     if (r.is) watchEdJob(r.is);
+    else if (ed().sansurler.length > csBefore) { const x = ed().sansurler[ed().sansurler.length - 1]; lvStart(x.an ?? x.bas); }
   } catch (e) { addMsg("bot", "⚠️ " + e.message); }
   $("#btnSend").disabled = false;
 }
@@ -1763,3 +1776,68 @@ function showShortcuts() {
   addMsg("bot", "⌨ Kısayollar\n" + SHORTCUTS.map(([k, t]) => `${k}: ${t}`).join("\n"));
 }
 loadCat();
+
+// =============================================================== KOPYALA / YAPIŞTIR
+// Uygulama penceresinde sağ tık menüsü yok; kendi menümüz ve pano erişimimiz (tarayıcı izin vermezse sunucu üstünden).
+async function panoYaz(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  try { await api("/api/pano", {metin: t}); return true; } catch (e) {}
+  const ta = document.createElement("textarea");
+  ta.value = t; document.body.appendChild(ta); ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  ta.remove();
+  return ok;
+}
+async function panoOku() {
+  try { const t = await navigator.clipboard.readText(); if (t != null) return t; } catch (e) {}
+  try { return (await api("/api/pano")).metin; } catch (e) { return null; }
+}
+function ctxClose() { const m = $("#ctxMenu"); if (m) m.remove(); }
+document.addEventListener("contextmenu", e => {
+  ctxClose();
+  const box = e.target.closest("textarea, input:not([type=checkbox]):not([type=range]):not([type=radio]):not([type=file]):not([type=color])");
+  const sel = String(window.getSelection() || "");
+  const inSel = box ? box.value.slice(box.selectionStart ?? 0, box.selectionEnd ?? 0) : "";
+  const msg = e.target.closest(".msg");
+  if (!box && !sel && !msg) return;
+  e.preventDefault();
+  const ro = box && (box.readOnly || box.disabled);
+  const copyTxt = box ? inSel : sel || (msg ? msg.querySelector(".mt").textContent : "");
+  const items = [];
+  if (box) items.push(["cut", "Kes", "Ctrl+X", !inSel || ro]);
+  items.push(["copy", box || sel ? "Kopyala" : "Mesajı kopyala", "Ctrl+C", !copyTxt]);
+  if (box) items.push(["paste", "Yapıştır", "Ctrl+V", ro]);
+  items.push(["all", "Tümünü seç", "Ctrl+A", false]);
+  const m = document.createElement("div");
+  m.id = "ctxMenu"; m.className = "ctxmenu";
+  m.innerHTML = items.map(([k, l, kb, dis]) => `<button data-ctx="${k}" ${dis ? "disabled" : ""}><span>${l}</span><kbd>${kb}</kbd></button>`).join("");
+  document.body.appendChild(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(e.clientX, innerWidth - r.width - 6) + "px";
+  m.style.top = Math.min(e.clientY, innerHeight - r.height - 6) + "px";
+  m.addEventListener("mousedown", ev => ev.preventDefault());       // odağı ve seçimi koru
+  m.addEventListener("click", async ev => {
+    const b = ev.target.closest("[data-ctx]");
+    if (!b || b.disabled) return;
+    const k = b.dataset.ctx;
+    ctxClose();
+    const put = txt => {
+      box.focus();
+      box.setRangeText(txt, box.selectionStart ?? box.value.length, box.selectionEnd ?? box.value.length, "end");
+      box.dispatchEvent(new Event("input", {bubbles: true}));
+    };
+    if (k === "copy") await panoYaz(copyTxt);
+    else if (k === "cut") { await panoYaz(inSel); put(""); }
+    else if (k === "paste") {
+      const t = await panoOku();
+      if (t == null) addMsg("bot", "Panoya erişilemedi. Klavyeden Ctrl+V ile yapıştırmayı dene.");
+      else put(t);
+    } else if (k === "all") {
+      if (box) { box.focus(); box.select(); }
+      else { const rg = document.createRange(); rg.selectNodeContents(msg ? msg.querySelector(".mt") : $("#chatLog")); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); }
+    }
+  });
+});
+["click", "resize", "blur"].forEach(ev => window.addEventListener(ev, e => { if (!e.target.closest || !e.target.closest("#ctxMenu")) ctxClose(); }, true));
+document.addEventListener("keydown", e => { if (e.key === "Escape") ctxClose(); });

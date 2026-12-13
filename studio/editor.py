@@ -64,7 +64,8 @@ DEFAULT = {
     "cikis": {"kalite": "normal"},             # taslak / normal / yuksek
     "cikartmalar": [],                         # [{"ad","bas","son","konum","x","y","boyut","animasyon","metin"}]
     "ilerleme": {"aktif": False, "konum": "alt", "renk": "kirmizi", "kalinlik": 10},
-    "sansurler": [],                           # [{"bas","son","x","y","w","h","tip"}] x,y,w,h: 0-1 (çıktıya göre)
+    "sansurler": [],                           # [{"bas","son","x","y","w","h","tip","takip","an"}] x,y,w,h: 0-1 (çıktıya göre)
+                                               # takip: kutu nesneyi izler; an: x,y'nin doğru olduğu an
 }
 CLIP_KEYS = ("kes", "silinenler", "hiz", "ters")      # eski tek videolu projelerde üst düzeyde dururdu
 ORANLAR = ["orijinal", "9:16", "16:9", "1:1", "4:5"]
@@ -302,7 +303,10 @@ def normalize(st, kaynak=None):
         w, h = round(_clamp(x.get("w"), 0.02, 1, 0.25), 4), round(_clamp(x.get("h"), 0.02, 1, 0.2), 4)
         sn.append({"bas": b, "son": son if son > b + 0.05 else round(b + 3, 2),
                    "x": round(_clamp(x.get("x"), 0, 1 - w, 0.5 - w / 2), 4), "y": round(_clamp(x.get("y"), 0, 1 - h, 0.4), 4),
-                   "w": w, "h": h, "tip": x.get("tip") if x.get("tip") in SANSUR_TIP else "bulanik"})
+                   "w": w, "h": h, "tip": x.get("tip") if x.get("tip") in SANSUR_TIP else "bulanik",
+                   "takip": bool(x.get("takip", False))})
+        e = sn[-1]
+        e["an"] = round(_clamp(x.get("an"), e["bas"], e["son"], e["bas"]), 2)
     d["sansurler"] = sorted(sn, key=lambda x: x["bas"])[:20]
     return d
 
@@ -333,7 +337,8 @@ def json_schema():
                     "ducking": boolean, "efekt": {"type": "string", "enum": SES_EFEKTLERI}, "netlik": boolean}),
         "ses_anahtar": {"type": "array", "items": obj({"zaman": num, "seviye": num})},
         "sansurler": {"type": "array", "items": obj({"bas": num, "son": num, "x": num, "y": num, "w": num, "h": num,
-                                                     "tip": {"type": "string", "enum": SANSUR_TIP}})},
+                                                     "tip": {"type": "string", "enum": SANSUR_TIP}, "takip": boolean,
+                                                     "an": num})},
         "muzik": obj({"dosya": string, "seviye": num}),
         "yazilar": {"type": "array", "items": obj({"metin": string, "bas": num, "son": num,
                                                    "konum": {"type": "string", "enum": YAZI_KONUM}, "x": num, "y": num,
@@ -1599,7 +1604,19 @@ def _censor(g, v, st, total, W, H):
         w, h = max(4, _even(x["w"] * W)), max(4, _even(x["h"] * H))
         X, Y = min(W - w, _even(x["x"] * W)), min(H - h, _even(x["y"] * H))
         en = f"enable='between(t,{a:.3f},{b:.3f})'"
-        if x["tip"] == "siyah":
+        path = (st.get("_iz") or {}).get(i)
+        if path:                                       # nesneyi takip eden kutu
+            from . import sansur_iz
+            X, Y = (f"'{sansur_iz.expr(path, 'x', w, W, a, b)}'", f"'{sansur_iz.expr(path, 'y', h, H, a, b)}'")
+            k = 14 if x["tip"] == "piksel" else 10
+            sw, sh = max(2, _even(w / k)), max(2, _even(h / k))
+            fx = ("drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill" if x["tip"] == "siyah" else
+                  f"scale={sw}:{sh}:flags=area,scale={w}:{h}:flags=neighbor" if x["tip"] == "piksel"
+                  else f"scale={sw}:{sh}:flags=area,gblur=sigma=1.5,scale={w}:{h}:flags=bicubic")
+            g.append(f"{v}split[sn{i}a][sn{i}b]")
+            g.append(f"[sn{i}b]crop=w={w}:h={h}:x={X}:y={Y},{fx}[sn{i}c]")
+            g.append(f"[sn{i}a][sn{i}c]overlay=x={X}:y={Y}:{en}[vsn{i}]")
+        elif x["tip"] == "siyah":
             g.append(f"{v}drawbox=x={X}:y={Y}:w={w}:h={h}:color=black:t=fill:{en}[vsn{i}]")
         else:
             k = 14 if x["tip"] == "piksel" else 10
@@ -1753,6 +1770,13 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
             music = muzik.resolve(st["muzik"]["dosya"])
             if not music:
                 log(f"Müzik dosyası bulunamadı: {muzik.name(st['muzik']['dosya'])}")
+        if any(x["takip"] for x in st["sansurler"]):
+            progress(7, "Sansür kutuları nesneyi takip ediyor...")
+            try:
+                from . import sansur_iz
+                st["_iz"] = sansur_iz.tracks(st, infos, log)
+            except Exception as e:
+                log(f"Sansür takibi yapılamadı, kutular sabit kalacak: {str(e)[:300]}")
         args, graph, total, W, H, fps, _, extra = build_args(st, infos, preview, tmp, music, cap)
         args += cap_args
         if music:

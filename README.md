@@ -178,8 +178,12 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
 - **✂ Böl / ⏸ Kare dondur / 🔊 klip sesi**: Kurgu sekmesinde, oynatıcıdaki anda. Komut: "burada ikiye böl",
   "3. saniyede kareyi 2 saniye dondur".
 - **📈 Ses seviyesi eğrisi**: Ses sekmesinde belli anlarda sesi kıs/aç; noktalar katman şeridinde sürüklenir.
-- **🙈 Sansür**: Efekt sekmesi. Bulanık, pikselli ya da siyah bant kutu; yerini canlı önizlemede sürükleyerek ayarla.
-  Komut: "yüzü bulanıklaştır", "4 ile 8 arasını pikselle", "plakayı siyah bantla kapat".
+- **🙈 Sansür**: Efekt sekmesi. Bulanık, pikselli ya da siyah bant kutu. Nesnenin göründüğü bir anda kutuyu canlı
+  önizlemede nesnenin üstüne sürükle; 🎯 açıkken kutu nesneyi (elde tutulan ürün, yüz, plaka) video boyunca takip eder
+  (3.5.1). Zaman söylenmezse tüm videoya uygulanır. Komut: "elindeki şişeye ve fırçaya video boyunca sansür koy",
+  "yüzü bulanıklaştır", "4 ile 8 arasını pikselle", "plakayı siyah bantla kapat".
+- **📋 Kopyala / yapıştır** (3.5.1): sohbetteki yazılar seçilebilir; sağ tıkla kes / kopyala / yapıştır / tümünü seç.
+  Mesajlardaki ⧉ kopyalar, ✎ yazdığın komutu düzenlemek için kutuya geri koyar. Komut kutusunda Shift+Enter yeni satır.
 - **💬 Altyazı**: "✏ Kelimeleri tek tek düzenle" ile yanlış kelimeyi düzelt ya da sil; "📄 SRT dosyası indir" ile
   YouTube/TikTok'a yüklenecek altyazı dosyası. Komut: "altyazıyı srt olarak indir".
 - **🪝 Hook**: Hızlı sekmesi. Videonun en çarpıcı 2,5 saniyesini başa koyar, flaşla videoya geçer. Komut: "hook ekle".
