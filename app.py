@@ -1162,18 +1162,30 @@ def _win_icon_prep():
         print("Kısayol simgesi güncellenemedi:", e)
 
 
-def _win_icon_set(w):
+def _win_icon_set():
+    """Pencere + görev çubuğu simgesi (Windows). Arka planda, salt Win32 çağrılarıyla: pencereyi asla bekletmez."""
     if os.name != "nt" or not ICON_ICO.exists():
         return
-    try:
-        import clr
-        clr.AddReference("System.Drawing")
-        from System import Action
-        from System.Drawing import Icon
-        f = w.native
-        f.Invoke(Action(lambda: setattr(f, "Icon", Icon(str(ICON_ICO)))))
-    except Exception as e:
-        print("Pencere simgesi ayarlanamadı:", e)
+
+    def work():
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            u.FindWindowW.restype = ctypes.c_void_p
+            u.LoadImageW.restype = ctypes.c_void_p
+            u.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_void_p]
+            for _ in range(60):
+                h = u.FindWindowW(None, "Gorildev Edit")
+                if h:
+                    for kind, px in ((0, 16), (1, 32)):          # ICON_SMALL, ICON_BIG
+                        ic = u.LoadImageW(None, str(ICON_ICO), 1, px, px, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+                        if ic:
+                            u.PostMessageW(h, 0x80, kind, ic)    # WM_SETICON (beklemesiz)
+                    return
+                time.sleep(0.5)
+        except Exception as e:
+            print("Pencere simgesi ayarlanamadı:", e)
+    threading.Thread(target=work, daemon=True).start()
 
 
 def main():
@@ -1207,17 +1219,11 @@ def main():
             win = dict(width=1520, height=940, min_size=(1150, 720), background_color="#0f1115")
             _win_icon_prep()
             try:                                  # metin seçilebilsin (kopyala / yapıştır)
-                w = webview.create_window("Gorildev Edit", url, text_select=True, **win)
+                webview.create_window("Gorildev Edit", url, text_select=True, **win)
             except TypeError:                     # çok eski pywebview
-                w = webview.create_window("Gorildev Edit", url, **win)
-            try:
-                w.events.shown += lambda: _win_icon_set(w)
-            except Exception:
-                pass
-            try:
-                webview.start(icon=str(ICON_PNG))
-            except TypeError:
-                webview.start()
+                webview.create_window("Gorildev Edit", url, **win)
+            _win_icon_set()
+            webview.start()
             return
         except Exception as e:
             print("Uygulama penceresi açılamadı, tarayıcıda açılıyor:", e)

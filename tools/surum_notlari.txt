@@ -1,3 +1,7 @@
+Sürüm 3.6.7: açılış düzeltmesi
+• 3.6.6'da pencereye goril simgesi koyan kod bazı bilgisayarlarda pencerenin açılmasını engelleyebiliyordu;
+  simge artık arka planda, pencereyi hiç bekletmeden ayarlanıyor.
+
 Sürüm 3.6.6: komutlar yalnızca istenen şeyi yapıyor + 🦍 goril simgesi
 • "Sansürle" deyince yalnız sansür eklenir: "lütfen", "abi", "kanka" gibi kelimeler ve sansürlenecek nesnenin adı
   (kamera, davul, ışık, drama, telefon, patlama…) artık fazladan efekt, filtre ya da ses eklemiyor.
