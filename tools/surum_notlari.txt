@@ -1,3 +1,8 @@
+Sürüm 3.6.1: kaydetme %99'da kalma düzeltmesi
+• Bazı bilgisayarlarda FFmpeg videoyu bitirdiği hâlde kapanmıyordu ve kaydetme %99'da kalıyordu: döngüdeki müzik / efekt
+  girişleri artık sınırlı, ayrıca sona gelinip işlem kapanmazsa kendiliğinden kapatılıp dosya doğrulanıyor.
+• Sansür takibi canlı önizlemede hesaplandıysa kaydederken tekrar hesaplanmıyor; takip de ~%35 daha hızlı.
+
 Sürüm 3.6.0: istek listesi güncellemesi
 🎯 SANSÜR TAKİBİ BAŞTAN YAZILDI
 • Komutla eklenen sansür kutuları nesnenin üstüne kendiliğinden yerleşir (Claude anahtarı varsa kareye bakarak, yoksa hareketten).

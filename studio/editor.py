@@ -902,20 +902,67 @@ def _color_filters(r):
 
 
 def _run_progress(args, total, progress, lo, hi, label):
+    """FFmpeg'i ilerleme göstererek çalıştırır. Bazı FFmpeg sürümleri (özellikle Windows) dosyayı bitirdiği hâlde
+    kapanmayabiliyor ("%99'da kalıyor"): sona gelindikten sonra çıktı bir süre değişmezse işlem kapatılır, dosya
+    sağlamsa iş başarılı sayılır."""
+    import threading
     cmd = [media.ffmpeg_bin(), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
            *[str(a) for a in args]]
+    out = Path(str(args[-1]))
     errf = tempfile.TemporaryFile()
     p = media.popen(cmd, stdout=subprocess.PIPE, stderr=errf)
-    try:
+    st = {"t": 0.0, "end": False, "seen": time.time()}
+
+    def reader():
         for line in p.stdout:
+            st["seen"] = time.time()
             m = re.match(rb"out_time_(?:us|ms)=(\d+)", line)
             if m and total > 0:
                 t = int(m[1]) / 1e6
+                st["t"] = t
                 progress(lo + (hi - lo) * min(1.0, t / total), f"{label} %{min(100, round(100 * t / total))}")
-        p.wait()
+            elif line.startswith(b"progress=end"):
+                st["end"] = True
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
+    forced = False
+    size, size_t = -1, time.time()
+    try:
+        while True:
+            try:
+                p.wait(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            media.check_cancel()
+            now = time.time()
+            try:
+                sz = out.stat().st_size
+            except OSError:
+                sz = -1
+            if sz != size:
+                size, size_t = sz, now
+            at_end = st["end"] or (total > 0 and st["t"] >= total - 0.15)
+            if at_end and ((st["end"] and now - st["seen"] > 15) or
+                           (now - st["seen"] > 45 and now - size_t > 45)):
+                forced = True                              # sona gelindi ama FFmpeg kapanmıyor
+                p.kill()
+                p.wait()
+                break
+        th.join(timeout=5)
     finally:
         media.forget(p)
     media.check_cancel()
+    if forced:
+        try:
+            info = media.probe(out)
+            if info.get("duration", 0) >= total - 1.0:
+                progress(hi, f"{label} %100")
+                return
+        except Exception:
+            pass
+        raise RuntimeError("FFmpeg videoyu bitirdi ama kapanmadı ve dosya tamamlanamadı. Tekrar dene; sürerse "
+                           "Ayarlar'dan ekran kartını kapatıp dene.")
     if p.returncode != 0:
         errf.seek(0)
         err = errf.read().decode("utf-8", "replace")[-2500:]
@@ -1150,10 +1197,10 @@ def _sfx_mix(g, a, st, lay, total, base, extra_args, extra_audio):
         if not p:
             continue
         idx = base + _n_inputs(extra_args)
-        if e["sure"] > 0:
-            extra_args += ["-stream_loop", "-1"]
-        extra_args += ["-i", p]
         L = min(e["sure"] or 30.0, total - e["zaman"])
+        if e["sure"] > 0:
+            extra_args += ["-stream_loop", "-1", "-t", f"{max(0.1, L) + 0.2:.3f}"]
+        extra_args += ["-i", p]
         ms = int(e["zaman"] * 1000)
         g.append(f"[{idx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=0:{L:.3f},"
                  f"asetpts=PTS-STARTPTS,volume={e['seviye'] * SFX_GAIN:.3f},adelay={ms}|{ms}[sx{n}]")
@@ -1797,7 +1844,7 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
         args, graph, total, W, H, fps, _, extra = build_args(st, infos, preview, tmp, music, cap)
         args += cap_args
         if music:
-            args += ["-stream_loop", "-1", "-i", music]
+            args += ["-stream_loop", "-1", "-t", f"{total + 0.5:.3f}", "-i", music]   # sınırlı: FFmpeg sonda beklemesin
         args += extra
         gfile = Path(tmp) / "graph.txt"
         gfile.write_text(graph, encoding="utf-8")

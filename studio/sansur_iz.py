@@ -55,12 +55,16 @@ def _plan(total):
     return 3, 160
 
 
+def _frames_key(st, infos):
+    s = _proxy_state(st)
+    sig = [s, [(i.get("duration"), i.get("width"), i.get("height")) for i in infos], VER]
+    return s, hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
 def frames(st, infos, log=print):
     """Takip için küçük gri kareler. Dönüş: (kareler [n, h, w] uint8, fps)."""
     from . import editor
-    s = _proxy_state(st)
-    sig = [s, [(i.get("duration"), i.get("width"), i.get("height")) for i in infos], VER]
-    key = hashlib.sha1(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    s, key = _frames_key(st, infos)
     total = editor.output_duration(s, [i["duration"] for i in infos])
     fps, ph = _plan(total)
     f = CACHE / f"iz_{key}.npz"
@@ -248,7 +252,8 @@ def track(k, fps, box):
             px, py = cx + vx, cy + vy
             r = base_r + 1.5 * float(np.hypot(vx, vy)) + 2 * lost
             best = None
-            for ss in sorted({max(0.6, s * 0.93), s, min(1.7, s * 1.07)}):
+            scales = {max(0.6, s * 0.93), s, min(1.7, s * 1.07)} if (i % 3 == 0 or lost) else {s}
+            for ss in sorted(scales):
                 th, tw = max(6, int(round(bh * ss))), max(6, int(round(bw * ss)))
                 if th >= h or tw >= w:
                     continue
@@ -386,11 +391,42 @@ def tracks(st, infos, log=print):
     want = [i for i, x in enumerate(st["sansurler"]) if x.get("takip")]
     if not want:
         return {}
+    _, fkey = _frames_key(st, infos)
+    memo = _memo_load()
+
+    def bkey(b):
+        return fkey + json.dumps([b[k] for k in ("bas", "son", "x", "y", "w", "h")] + [b.get("an", b["bas"])])
+    if all(not st["sansurler"][i].get("oto") and bkey(st["sansurler"][i]) in memo for i in want):
+        return {i: memo[bkey(st["sansurler"][i])] for i in want}      # canlı önizlemede zaten hesaplandı
     k, fps = frames(st, infos, log)
     oto = [i for i in want if st["sansurler"][i].get("oto")]
     if oto:
         st["_yerlesim"] = place(st, infos, oto, k, fps, log)
-    return {i: track(k, fps, st["sansurler"][i]) for i in want}
+    out = {}
+    for i in want:
+        b = st["sansurler"][i]
+        out[i] = memo.get(bkey(b)) or track(k, fps, b)
+        memo[bkey(b)] = out[i]
+    _memo_save(memo)
+    return out
+
+
+_MEMO = CACHE / "iz_yollar.json"
+
+
+def _memo_load():
+    try:
+        return json.loads(_MEMO.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def _memo_save(memo):
+    try:
+        items = list(memo.items())[-60:]                      # en son 60 kutu yeter
+        _MEMO.write_text(json.dumps(dict(items)), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def expr(path, key, size, total_px, a, b, step=0.25):
