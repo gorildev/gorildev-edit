@@ -108,12 +108,14 @@ def cpu_args(preset, crf):
 
 
 def mode():
-    return config.load_settings().get("donanim", "oto")
+    """Ekran kartıyla kaydetme yalnızca kullanıcı Ayarlar'dan açtıysa ("acik"). Eski "oto" ayarı da kapalı sayılır:
+    bazı ekran kartı sürücülerinde kaydetme sonda takılıyordu."""
+    return "acik" if config.load_settings().get("donanim") == "acik" else "kapali"
 
 
 def encoder():
     """Render'da kullanılacak donanım kodlayıcısı ya da None (kapalı / yok / çökmüş)."""
-    if mode() == "kapali":
+    if mode() != "acik":
         return None
     enc = detect()
     return enc if enc and enc not in _failed else None

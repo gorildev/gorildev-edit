@@ -942,9 +942,10 @@ def _run_progress(args, total, progress, lo, hi, label):
                 sz = -1
             if sz != size:
                 size, size_t = sz, now
-            at_end = st["end"] or (total > 0 and st["t"] >= total - 0.15)
-            if at_end and ((st["end"] and now - st["seen"] > 15) or
-                           (now - st["seen"] > 45 and now - size_t > 45)):
+            at_end = st["end"] or (total > 0 and st["t"] >= min(total - 0.15, total * 0.97))
+            silent, still = now - st["seen"], now - size_t
+            if ((st["end"] and silent > 15) or (at_end and silent > 45 and still > 45)
+                    or (silent > 120 and still > 120)):              # hiç ilerlemiyor: takıldı
                 forced = True                              # sona gelindi ama FFmpeg kapanmıyor
                 p.kill()
                 p.wait()
@@ -961,8 +962,8 @@ def _run_progress(args, total, progress, lo, hi, label):
                 return
         except Exception:
             pass
-        raise RuntimeError("FFmpeg videoyu bitirdi ama kapanmadı ve dosya tamamlanamadı. Tekrar dene; sürerse "
-                           "Ayarlar'dan ekran kartını kapatıp dene.")
+        raise RuntimeError("FFmpeg uzun süre ilerlemedi ve durduruldu; video tamamlanamadı. Tekrar dene. Sürerse "
+                           "Ayarlar'da ekran kartının kapalı olduğundan emin ol.")
     if p.returncode != 0:
         errf.seek(0)
         err = errf.read().decode("utf-8", "replace")[-2500:]

@@ -668,8 +668,9 @@ $("#btnSettings").onclick = () => {
 $("#btnCloseModal").onclick = () => $("#modal").classList.add("hidden");
 function gpuInfo(g) {
   g = g || {};
-  $("#gpuSel").value = g.mod || "oto";
-  $("#gpuText").textContent = !g.denetlendi ? "Ekran kartı henüz denetlenmedi." : g.kodlayici ? `✅ Bulundu: ${g.ad}. Kaydetme ekran kartıyla hızlanır.`
+  $("#gpuSel").value = g.mod === "acik" ? "acik" : "kapali";
+  $("#gpuText").textContent = g.mod !== "acik" ? "Kaydetme işlemciyle yapılır (en sorunsuz). İstersen ekran kartını açıp deneyebilirsin."
+    : !g.denetlendi ? "Ekran kartı henüz denetlenmedi; ↻ Denetle'ye bas." : g.kodlayici ? `✅ Bulundu: ${g.ad}. Kaydetme ekran kartıyla hızlanır.`
     : "Uygun ekran kartı kodlayıcısı bulunamadı; işlemci ile kaydedilir.";
 }
 $("#btnGpuCheck").onclick = async () => {

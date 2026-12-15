@@ -659,3 +659,4 @@ button.on[data-cstakip]{background:#3ad29f26;border-color:#3ad29f}
 .lv-cs.sel{outline:3px solid #ffd34a}
 #lvDraw.on{background:#ffd34a;color:#111}
 .lv-ov.drawing .lv-mvnote{display:none}
+.modal-box{max-height:92vh;overflow-y:auto}

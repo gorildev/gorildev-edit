@@ -173,8 +173,8 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
   çubuğu, müzik ve ses efektleri görünür. Yaklaşıktır; geçişler, LUT'un tam hali ve ses işlemleri için **👁 Önizle**.
 - **🎯 Akıllı kadraj**: Format › Kenarlar › Akıllı kadraj. Yatay videoyu dikeye çevirirken kadraj hareketi ve konuyu
   takip eder. Komut: "akıllı kadraj", "konuyu takip etsin".
-- **🚀 Ekran kartıyla kaydetme**: NVIDIA, Intel, AMD (ve Mac) kodlayıcıları otomatik bulunur, kaydetme hızlanır.
-  Ayarlar › "Kaydederken ekran kartını kullan". Sorun çıkarsa kendiliğinden işlemciye döner. Kapalıyken bilgisayardaki
+- **🚀 Ekran kartıyla kaydetme**: varsayılan olarak kapalı (3.6.3); Ayarlar › "Kaydederken ekran kartını kullan" ›
+  Açık seçilirse NVIDIA, Intel, AMD (ve Mac) kodlayıcıları kullanılır. Sorun çıkarsa kendiliğinden işlemciye döner. Kapalıyken bilgisayardaki
   FFmpeg'de libx264 olmasa bile uyumlu bir kodlayıcıyla kaydedilir (3.6.0).
 - **✂ Böl / ⏸ Kare dondur / 🔊 klip sesi**: Kurgu sekmesinde, oynatıcıdaki anda. Komut: "burada ikiye böl",
   "3. saniyede kareyi 2 saniye dondur".

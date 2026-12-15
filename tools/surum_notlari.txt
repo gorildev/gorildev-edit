@@ -1,3 +1,8 @@
+Sürüm 3.6.3: ekran kartıyla kaydetme artık varsayılan olarak kapalı
+• Kaydetme her zaman işlemciyle yapılır; ekran kartını yalnızca Ayarlar'dan "Açık" seçersen kullanır.
+• Kaydetme takılırsa (2 dakika hiç ilerlemezse) işlem durdurulur, %99'da sonsuza kadar beklenmez.
+• Küçük ekranlarda Ayarlar penceresi kaydırılabilir; "Kaydet" düğmesine ulaşılamama sorunu giderildi.
+
 Sürüm 3.6.2: uzun videolarda sansür kaydetme hatası düzeltildi
 • Takip eden sansür kutusu ~15 saniyeden uzun videolarda "Failed to configure input pad / Conversion failed" hatası
   veriyordu (yeni FFmpeg sürümleri uzun formülleri reddediyor). Kutu hareketi artık kısa ve dengeli formülle yazılıyor.

@@ -30,7 +30,8 @@ def _warm_library():
     """Hazır müzik parçalarını arka planda önceden üretir (ilk dinleme beklemesin)."""
     time.sleep(8)
     try:
-        donanim.detect()                     # ekran kartı kodlayıcısı var mı (bir kez, önbelleğe yazılır)
+        if donanim.mode() == "acik":
+            donanim.detect()                 # ekran kartı kodlayıcısı var mı (yalnızca kullanıcı açtıysa)
     except Exception:
         traceback.print_exc()
     for k in muzik.KUTUPHANE:
@@ -235,7 +236,7 @@ def open_folder():
 @app.post("/api/settings")
 def settings():
     data = {k: v for k, v in request.json.items() if k in ("api_key", "muzik", "whisper_model")}
-    if request.json.get("donanim") in ("oto", "kapali"):
+    if request.json.get("donanim") in ("acik", "kapali"):
         data["donanim"] = request.json["donanim"]
     config.save_settings(data)
     return jsonify({"ok": True, "ai": ai.available()})
