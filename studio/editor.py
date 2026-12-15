@@ -475,6 +475,14 @@ def delete_project(dosya):
     (PROJE_DIR / Path(dosya).name).unlink(missing_ok=True)
 
 
+def _rm_quiet(p):
+    """Dosyayı siler; Windows'ta başka bir işlem (ör. oynatıcı) açık tutuyorsa hata vermeden geçer."""
+    try:
+        Path(p).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 # ------------------------------------------------------------------ zaman hesapları
 def clip_path(c):
     return DATA / c["yol"]
@@ -1853,8 +1861,12 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
         if preview:
             PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
             for old in PREVIEW_DIR.glob("*.mp4"):
-                old.unlink(missing_ok=True)
+                _rm_quiet(old)          # Windows: oynatıcının açık tuttuğu eski önizleme silinemezse sonra silinir
             out = PREVIEW_DIR / f"onizleme_{time.strftime('%H%M%S')}.mp4"
+            n = 1
+            while out.exists():         # aynı saniyede ya da kilitli dosyayla çakışmasın
+                out = PREVIEW_DIR / f"onizleme_{time.strftime('%H%M%S')}_{n}.mp4"
+                n += 1
         else:
             extra = f"_{len(st['klipler'])}klip" if len(st["klipler"]) > 1 else ""
             out = FOLDERS["cikti"] / f"{stem}{extra}{ad_eki}_duzenlendi_{time.strftime('%Y%m%d_%H%M%S')}.mp4"
@@ -1889,7 +1901,7 @@ def render(st, preview=False, progress=lambda p, m: None, log=print, oran=None, 
                     log(f"İşlemci kodlayıcısı açılamadı, uyumlu kodlayıcıyla tekrar deneniyor. ({str(e)[-160:]})")
                     _run_progress(base_args + safe + tail, total, progress, 10, 99, label)
         except Exception:
-            out.unlink(missing_ok=True)
+            _rm_quiet(out)
             raise
         progress(100, f"Bitti: {out.name}")
         return out, total

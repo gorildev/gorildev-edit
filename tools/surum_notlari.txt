@@ -1,3 +1,7 @@
+Sürüm 3.6.5: Windows'ta "WinError 32 … dosya başka bir işlem tarafından kullanıldığından" hatası düzeltildi
+• Şablon uygulayınca ya da komut verince yeni önizleme hazırlanırken, oynatıcının açık tuttuğu eski önizleme dosyası
+  silinemiyor ve işlem hata veriyordu. Artık o dosya atlanıp sonra siliniyor, yeni önizleme sorunsuz oluşuyor.
+
 Sürüm 3.6.4: durdurduktan sonra eski komutun yeniden başlaması düzeltildi
 • "Tüm işlemleri durdur" artık nesne takibini ve altyazı çıkarmayı da anında keser (önceden arka planda sürüyordu,
   yeni komut onun arkasında sırada bekliyordu).

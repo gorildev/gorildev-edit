@@ -251,7 +251,10 @@ def render(style, plan, preview=False, progress=lambda p, m: None, out_name=None
         try:
             media.run(args)
         except Exception:
-            out.unlink(missing_ok=True)
+            try:
+                out.unlink(missing_ok=True)
+            except OSError:
+                pass
             raise
         (out.with_suffix(".plan.json")).write_text(
             json.dumps({"stil": style, "plan": plan, "stil_id": plan.get("stil_id")}, indent=1, ensure_ascii=False), encoding="utf-8")
