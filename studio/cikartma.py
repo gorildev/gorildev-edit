@@ -3,6 +3,7 @@
 Her çıkartma istenen boyutta saydam PNG olarak üretilir ve önbelleğe yazılır.
 Altyazıdaki otomatik emojiler de buradan çizilir.
 """
+import re
 import hashlib
 import math
 from pathlib import Path
@@ -346,6 +347,30 @@ def png(ad, px, metin=""):
 
 def catalog():
     return [{"anahtar": k, "ad": v[0], "metinli": k in METINLI} for k, v in CIKARTMALAR.items() if k != "abone_oldu"]
+
+
+# yazılmış emoji karakteri -> çıkartma ("ekrana 🔥 koy")
+EMOJI_KARAKTER = {
+    "❤": "kalp", "♥": "kalp", "💖": "kalp", "💕": "kalp", "⭐": "yildiz", "🌟": "yildiz", "✨": "yildiz", "🔥": "ates",
+    "⚡": "simsek", "😂": "gulen", "🤣": "gulen", "😀": "gulen", "😃": "gulen", "😄": "gulen", "😁": "gulen", "😆": "gulen",
+    "😮": "sasirmis", "😲": "sasirmis", "😱": "sasirmis", "😯": "sasirmis", "🤯": "sasirmis", "😍": "kalp_goz",
+    "🥰": "kalp_goz", "😻": "kalp_goz", "😎": "havali", "😢": "uzgun", "😭": "uzgun", "😞": "uzgun", "☹": "uzgun",
+    "👍": "begen", "✅": "onay", "✔": "onay", "❌": "carpi", "✖": "carpi", "⚠": "unlem", "❗": "unlem", "‼": "unlem",
+    "❓": "soru", "❔": "soru", "⬇": "ok", "👇": "ok", "⭕": "daire", "💯": "yuz", "💰": "para", "💵": "para", "🤑": "para",
+    "🎵": "nota", "🎶": "nota", "💥": "wow", "🆕": "yeni", "💬": "konusma", "🗨": "konusma", "🔔": "abone",
+}
+
+
+def emoji_kelime(raw):
+    """Komuttaki emoji karakterlerini çıkartma adlarına çevirir: "ekrana 🔥 koy" -> "ekrana ateş emojisi koy".
+    Tırnak içindeki yazılara ve yazı komutlarına dokunmaz (yazının içindeki emoji yazı olarak kalır)."""
+    if not any(ch in raw for ch in EMOJI_KARAKTER) or re.search(r"[\"'“”‘’«»]", raw) or re.search(r"(?i)yaz[ıi]|metin|ba[şs]l[ıi]k", raw):
+        return raw
+    out = raw
+    for ch, k in EMOJI_KARAKTER.items():
+        if ch in out:
+            out = out.replace(ch, f" {CIKARTMALAR[k][0].split(' ', 1)[1].lower()} emojisi ")
+    return re.sub(r"\s+", " ", out.replace("\ufe0f", "")).replace("emojisi emoji", "emojisi").strip()
 
 
 def find(t):

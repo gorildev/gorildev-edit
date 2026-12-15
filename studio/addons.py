@@ -7,6 +7,7 @@ dosya bu özetle doğrulanmadan kurulmaz.
 import hashlib
 import importlib
 import json
+import re
 import shutil
 import sys
 import threading
@@ -148,3 +149,64 @@ def ensure_background(group):
 
 
 activate()
+
+
+# ------------------------------------------------------------------ PyPI'dan güncel saf Python paketi
+def ensure_pypi(name, log=print, label=None):
+    """Saf Python bir paketi (ör. yt-dlp) PyPI'dan en güncel sürümüyle indirip kurar.
+
+    İndirilen wheel, PyPI'nın bildirdiği SHA-256 özetiyle doğrulanır. Platformlar sık değiştiği için
+    (yt-dlp gibi) 7 günden eski kurulum yeniden denetlenir."""
+    import time
+    label = label or name
+    key = "pypi_" + re.sub(r"\W", "_", name)
+    lock = _locks.setdefault(key, threading.Lock())
+    with lock:
+        flag = TARGET / f".{key}.tamam"
+        if flag.exists() and time.time() - flag.stat().st_mtime < 7 * 86400:
+            activate()
+            return
+        STATUS[key] = {"durum": "indiriliyor", "yuzde": 0, "mesaj": f"{label} hazırlanıyor..."}
+        try:
+            req = urllib.request.Request(f"https://pypi.org/pypi/{name}/json", headers={"User-Agent": "EditStudio"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                info = json.load(r)
+            ver = info["info"]["version"]
+            whl = next((u for u in info["urls"] if u["packagetype"] == "bdist_wheel" and u["filename"].endswith("-none-any.whl")), None)
+            if not whl:
+                raise RuntimeError("uygun paket bulunamadı")
+            if flag.exists() and flag.read_text().strip() == ver:
+                flag.touch()
+                activate()
+                STATUS[key] = {"durum": "hazir", "yuzde": 100, "mesaj": ""}
+                return
+            log(f"{label} indiriliyor ({ver}, {whl['size'] // 1_000_000 or 1} MB)...")
+            TARGET.mkdir(parents=True, exist_ok=True)
+            dl = CACHE / "indirilenler"
+            dl.mkdir(parents=True, exist_ok=True)
+            path = dl / whl["filename"]
+            req = urllib.request.Request(whl["url"], headers={"User-Agent": "EditStudio"})
+            with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as out:
+                shutil.copyfileobj(r, out)
+            h = hashlib.sha256(path.read_bytes()).hexdigest()
+            if h != whl["digests"]["sha256"]:
+                path.unlink(missing_ok=True)
+                raise RuntimeError("indirilen dosya doğrulanamadı")
+            mod = name.replace("-", "_")
+            for old in list(TARGET.glob(f"{mod}*")):            # eski sürümü kaldır
+                shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink(missing_ok=True)
+            _install_wheel(path)
+            path.unlink(missing_ok=True)
+            flag.write_text(ver)
+            activate()
+            importlib.invalidate_caches()
+            for m in [m for m in sys.modules if m == mod or m.startswith(mod + ".")]:
+                del sys.modules[m]
+            STATUS[key] = {"durum": "hazir", "yuzde": 100, "mesaj": f"{label} hazır"}
+            log(f"{label} hazır ({ver})")
+        except Exception as e:
+            STATUS[key] = {"durum": "hata", "yuzde": 0, "mesaj": str(e)}
+            if flag.exists():                                   # eski kurulum duruyorsa onunla devam
+                activate()
+                return
+            raise RuntimeError(f"{label} indirilemedi. İnternet bağlantını kontrol et. ({e})")

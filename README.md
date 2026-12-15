@@ -166,6 +166,18 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
 **Ctrl+Z / Ctrl+Y** geri/ileri al, **1–6** panel sekmeleri, **Delete** şeritte seçili öğeyi sil, **/** komut kutusu,
 **?** kısayol listesi.
 
+### 3.6.8 yenilikleri: 💎 RÜZO SPECIAL
+
+- **Önce öneri, sonra onay**: video yükleyince hiçbir şey otomatik yapılmaz. Sağ paneldeki **💎 RÜZO** sekmesinde
+  **Analiz et** → önerileri incele (fade, kesim kararmaları, animasyonlu altyazı, hook, hook başlığı, Reels kapağı) →
+  istemediğinin işaretini kaldır → **✂ EDIT** → izle → beğenmediğini zaman çizelgesinden tek tek sil → **💾 Aktar**.
+- **Zaman çizelgesi**: tüm izler tek yerde; sürükle, kırp, böl (S), sil (Delete), Ctrl+tekerlek ile yakınlaştır,
+  Shift+cetvel ile bölge seç. Soldaki videoyu çizelgeye sürükleyerek araya ekle.
+- **🔇 Sessizlik** ve **🥁 Ritim** düğmeleri yalnız öneri hazırlar; onaylamadan video değişmez.
+- **🎯 Nesneye yapıştır**: yazı/emoji/görsel seç → "Nesneye yapıştır" → canlı önizlemede nesnenin etrafına kutu çiz.
+- **📱 Platformlara kaydet** (Aktar sekmesi), **🔗 bağlantıdan video** (Ham videolarım başlığındaki 🔗),
+  **🐞 Sorun bildir** (Ayarlar).
+
 ### 3.5 yenilikleri
 
 - **⚡ Canlı önizleme** (düzenleme alanındaki **⚡ Canlı** düğmesi ya da **L**): kaydetmeden, tarayıcıda anında

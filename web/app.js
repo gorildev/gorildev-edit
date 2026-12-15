@@ -36,7 +36,7 @@ const OPT = {
   gecis: Object.entries(TR_NAMES),
   hazir: [["yok", "Yok"], ["sinematik", "Sinematik"], ["sicak", "Sıcak"], ["soguk", "Soğuk"], ["siyah_beyaz", "S/B"], ["vintage", "Vintage"], ["canli", "Canlı"], ["soluk", "Soluk"]],
   konum: [["ust", "Üst"], ["orta", "Orta"], ["alt", "Alt"]],
-  capmod: [["kelime", "Tek kelime"], ["grup", "3 kelime + vurgu"], ["cumle", "Cümle"]],
+  capmod: [["kelime", "Tek kelime"], ["grup", "3 kelime + vurgu"], ["cumle", "Cümle"], ["birikerek", "Kelime kelime birikerek"]],
   dil: [["tr", "Türkçe"], ["en", "İngilizce"], ["otomatik", "Otomatik"]],
 };
 const GROUPS = [
@@ -777,6 +777,7 @@ function renderEdit() {
     $("#edInspector").innerHTML = ""; $("#edHistory").innerHTML = ""; $("#etBar").innerHTML = ""; $("#edCount").textContent = "";
     $("#etLayers").classList.add("hidden");
     $("#etClips").innerHTML = `<div class="eadd">Soldan bir videoya tıkla</div>`; $("#etLabel").textContent = "";
+    if (typeof ztDraw === "function") ztDraw();
     $("#btnUndo").disabled = $("#btnRedo").disabled = true;
     if (window.LIVE && LIVE.on) lvStop();
     return;
@@ -797,6 +798,7 @@ function renderEdit() {
   drawClipStrip();
   drawLayers();
   drawEditTrack();
+  if (typeof ztDraw === "function") ztDraw();
   if (window.LIVE && LIVE.on) lvRefresh();
   if (S.folder === "lut") renderFolders();
 }
@@ -869,7 +871,7 @@ function edRemoveClip(i) {
   edQueueSave(`Klip çıkarıldı: ${c.ad}`);
 }
 
-const ED_TABS = [["hizli", "🪄", "Hızlı"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Ses"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
+const ED_TABS = [["ruzo", "💎", "RÜZO"], ["hizli", "🪄", "Hızlı"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Ses"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
 S.edTab = ({duzenle: "kurgu"})[localStorage.getItem("edTab")] || localStorage.getItem("edTab") || "hizli";
 if (!ED_TABS.some(t => t[0] === S.edTab)) S.edTab = "hizli";
 S.cat = null;
@@ -878,7 +880,7 @@ S.gClosed = new Set(JSON.parse(localStorage.getItem("gKapali") || '["solma","gor
 async function loadCat() { try { S.cat = await api("/api/sfx"); if (S.edit && S.mode === "duzenle") { renderEdInspector(); drawLayers(); } } catch (e) { S.cat = null; } }
 const MOMENTARY = {sallanma: 1, zoom_vurus: 1, flas: 1, glitch: 1};
 const VFX_ICON = {sallanma: "📳", zoom_vurus: "💥", flas: "⚡", glitch: "▦", rgb: "🌈", bulanik: "🌫", siyah_beyaz: "◑", negatif: "🔄", film: "🎞", parlama: "✨"};
-const SFX_ICON = {"Geçiş": "💨", "Vurgu": "🔔", "Darbe": "💥", "Komik": "😂", "Ortam": "🌿", "Diğer": "🎚"};
+const SFX_ICON = {"Geçiş": "💨", "Vurgu": "🔔", "Darbe": "💥", "Sinematik": "🎬", "Elektronik": "⚡", "Komik": "😂", "Ortam": "🌿", "Diğer": "🎚"};
 const KONUM_OPT = [["sag_ust", "Sağ üst"], ["sol_ust", "Sol üst"], ["sag_alt", "Sağ alt"], ["sol_alt", "Sol alt"], ["orta", "Orta"], ["tam", "Tam ekran"]];
 const RENK_OPT = [["beyaz", "Beyaz"], ["sari", "Sarı"], ["kirmizi", "Kırmızı"], ["#2E9BFF", "Mavi"], ["yesil", "Yeşil"], ["pembe", "Pembe"], ["turuncu", "Turuncu"]];
 const colorOpts = v => RENK_OPT.some(o => o[0] === v) || !v ? RENK_OPT : [...RENK_OPT, [v, v]];
@@ -901,13 +903,14 @@ function renderEdInspector() {
   const tabs = `<div class="ed-tabs">${ED_TABS.map(([k, ic, l], i) => `<button data-etab="${k}" class="${k === S.edTab ? "on" : ""}" title="${l} (${i + 1})"><span class="ic">${ic}</span>${l}</button>`).join("")}</div>`;
   let html = "";
   const T = S.edTab;
+  if (T === "ruzo" && typeof ruzoHtml === "function") html += ruzoHtml();
   if (T === "hizli") {
     html += grp("🪄 Tek tıkla şablon", `<div class="hint">Videona hazır bir tarz uygular: format, geçişler, müzik, efektler, altyazı. Beğenmezsen ↶ Geri al.</div>
       <div class="tpl-grid">${(cat.sablonlar || []).map((s, i) => `<button class="tpl" data-sablon="${s.anahtar}" style="--c:${SABLON_RENK[i % SABLON_RENK.length]}"><b>${esc(s.ad)}</b><span>${esc(s.aciklama)}</span></button>`).join("")}</div>`, "sablon");
     html += grp("🧠 Akıllı kurgu", `<div class="smart-grid">
-        <button class="smart" data-cmd="boşlukları sil"><b>🔇 Boşlukları sil</b><span>Konuşmadaki sessiz yerleri keser</span></button>
+        <button class="smart" data-zt-run="sessiz"><b>🔇 Boşlukları bul</b><span>Sessiz yerleri işaretler, sen onaylayınca keser</span></button>
         <button class="smart" data-ozet="1"><b>⭐ Özet çıkar</b><span>En hareketli / sesli anlar</span></button>
-        <button class="smart" data-cmd="müziğin ritmine göre kes"><b>🥁 Ritme göre kes</b><span>Kesimler vuruşlara oturur</span></button>
+        <button class="smart" data-zt-run="ritim"><b>🥁 Ritim önerileri</b><span>Vuruş, drop, sahne · onaylayınca uygulanır</span></button>
         <button class="smart" data-cmd="her geçişe whoosh sesi koy"><b>💨 Geçiş sesleri</b><span>Her geçişe whoosh</span></button>
         <button class="smart" data-hook="1"><b>🪝 Hook ekle</b><span>En çarpıcı anı başa koyar</span></button>
         <button class="smart" data-cmd="akıllı kadraj"><b>🎯 Akıllı kadraj</b><span>Dikeyde konuyu takip eder</span></button>
@@ -966,7 +969,8 @@ function renderEdInspector() {
     html += grp("⟳ Görüntü", `<div class="ed-row"><button class="ghost sm" data-rot="-90">⟲ Sola</button><button class="ghost sm" data-rot="90">⟳ Sağa</button><span class="hint">${d.dondur}°</span></div>` +
       [["toggle", "aynala", "Aynala (yatay çevir)"], ["toggle", "dikey_cevir", "Baş aşağı"],
        ["range", "yakinlastir", "Yakınlaştır", 1, 3, 0.05], ["toggle", "sabitle", "Titremeyi azalt (sabitle)"]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "goruntu");
-    html += grp("◐ Başta / sonda solma", [["range", "solma.giris", "Başta (sn)", 0, 5, 0.1], ["range", "solma.cikis", "Sonda (sn)", 0, 5, 0.1]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "solma");
+    html += grp("◐ Fade in / out (görüntü ve ses ayrı)", `<div class="sub">🎞 Görüntü</div>` + [["range", "solma.giris", "Fade in (sn)", 0, 5, 0.1], ["range", "solma.cikis", "Fade out (sn)", 0, 5, 0.1]].map(it => ctlHtml(it, getP(d, it[1]))).join("")
+      + `<div class="sub">🔊 Ses</div>` + [["range", "solma.ses_giris", "Fade in (sn)", 0, 5, 0.1], ["range", "solma.ses_cikis", "Fade out (sn)", 0, 5, 0.1]].map(it => ctlHtml(it, getP(d, it[1]))).join(""), "solma");
   }
   if (T === "ses") {
     const curM = d.muzik.dosya || "";
@@ -977,6 +981,8 @@ function renderEdInspector() {
         ${m.anahtar === curM ? `<button class="ghost sm" data-mz-use="">✓ Kaldır</button>` : `<button class="ghost sm" data-mz-use="${m.anahtar}">Kullan</button>`}</div>`).join("")}</div>`, "kutuphane");
     html += grp("🔊 Ses ve müzik", [
       ["select", "muzik.dosya", "Müzik", mus], ["range", "muzik.seviye", "Müzik sesi", 0, 2, 0.05],
+      ["range", "muzik.bas", "Parçanın kaçıncı sn'sinden", 0, 120, 0.5], ["range", "muzik.giris", "Videoda başlama (sn)", 0, Math.max(1, Math.floor(S.edit.cikis_suresi)), 0.1],
+      ["range", "muzik.fade_giris", "Fade in (sn)", 0, 10, 0.1], ["range", "muzik.fade_cikis", "Fade out (sn)", 0, 10, 0.1],
       ["toggle", "ses.ducking", "Konuşma olunca müziği kıs"],
       ["range", "ses.seviye", "Video sesi", 0, 4, 0.05], ["toggle", "ses.sessiz", "Orijinal sesleri kapat"],
       ["toggle", "ses.gurultu_azalt", "Gürültü azalt"], ["toggle", "ses.normalle", "Ses seviyesini dengele"],
@@ -1002,10 +1008,17 @@ function renderEdInspector() {
     html += grp("🅣 Yazı ekle", `<div class="ed-add">
       <input class="full" id="tTxt" placeholder="Yazı metni">
       <div class="full row gap12 pos-row">${posGrid("yazi", S.pg.yazi)}<div class="grow col gap6">
-        <select id="tRenk">${optList(RENK_OPT, "beyaz")}</select>
-        <select id="tStil">${optList([["kontur", "Konturlu"], ["kutu", "Kutulu"], ["golge", "Gölgeli"], ["neon", "Neon"]], "kontur")}</select>
-        <select id="tBoy">${optList([["55", "Küçük"], ["80", "Normal"], ["120", "Büyük"], ["170", "Dev"]], "80")}</select></div></div>
-      <select id="tAnim">${optList(anims, "pop")}</select>
+        <select id="tHazir" title="Hazır yazı stili">${optList([["", "✨ Hazır stil seç…"], ...Object.entries(cat.yazi_hazir || {}).map(([k, v]) => [k, v[0]])], S.tHazir || "")}</select>
+        <select id="tRenk" title="Renk">${optList(RENK_OPT, "beyaz")}</select>
+        <select id="tStil" title="Görünüm">${optList(Object.entries(cat.yazi_stilleri || {kontur: "Konturlu"}), "kontur")}</select>
+        <select id="tFont" title="Yazı tipi">${optList(Object.entries(cat.fontlar || {arial_kalin: "Arial kalın"}), "arial_kalin")}</select>
+        <select id="tBoy" title="Boyut">${optList([["55", "Küçük"], ["80", "Normal"], ["120", "Büyük"], ["170", "Dev"]], "80")}</select></div></div>
+      <select id="tKenar" title="Kenar (kontur) rengi">${optList([["siyah", "Kenar: siyah"], ["beyaz", "Kenar: beyaz"], ["sari", "Kenar: sarı"], ["kirmizi", "Kenar: kırmızı"], ["#2E9BFF", "Kenar: mavi"]], "siyah")}</select>
+      <select id="tArka" title="Arka plan rengi (kutulu stillerde)">${optList([["", "Arka: otomatik"], ["#000000", "Arka: siyah"], ["#ffffff", "Arka: beyaz"], ["#FFD400", "Arka: sarı"], ["#E1306C", "Arka: pembe"], ["#C8102E", "Arka: kırmızı"], ["#2E9BFF", "Arka: mavi"]], "")}</select>
+      <select id="tKal" title="Kenar kalınlığı">${optList([["0.5", "İnce kenar"], ["1", "Normal kenar"], ["1.8", "Kalın kenar"], ["2.6", "Çok kalın"]], "1")}</select>
+      <label class="chk"><input type="checkbox" id="tGolge"> Gölge</label><label class="chk"><input type="checkbox" id="tUpper"> BÜYÜK HARF</label>
+      <select id="tAnim" title="Giriş animasyonu">${optList(anims, "pop")}</select>
+      <select id="tCikis" title="Çıkış animasyonu">${optList(Object.entries(cat.cikis_animasyonlari || {yok: "Yok"}).map(([k, v]) => [k, "Çıkış: " + v]), "yok")}</select>
       <input id="tSure" type="number" step="0.5" min="0.5" value="3" title="Ekranda kalma süresi (sn)" placeholder="Süre sn">
       <label class="chk full"><input type="checkbox" id="tSes"> Çıkarken "pop" sesi</label>
       <button class="accent full" id="btnAddText">＋ Oynatıcıdaki ana (${fmtT(simdiOut())}) ekle</button></div>`, "yaziekle");
@@ -1027,6 +1040,9 @@ function renderEdInspector() {
     html += grp("💬 Altyazı", [["toggle", "altyazi.aktif", "Konuşmadan otomatik altyazı"]].map(it => ctlHtml(it, getP(d, it[1]))).join("") +
       `<div class="sub">Stil</div>${ctlHtml(["chips", "altyazi.stil", null, Object.entries(cat.altyazi_stilleri || {klasik: "Klasik"})], a.stil)}` +
       [["toggle", "altyazi.emoji", "Kelimeye uygun emoji ekle 😂🔥"], ["select", "altyazi.mod", "Görünüm", OPT.capmod],
+       ["select", "altyazi.giris", "Giriş animasyonu", Object.entries(cat.altyazi_animasyonlari || {pop: "Pop-up"})],
+       ["select", "altyazi.cikis", "Çıkış animasyonu", Object.entries(cat.altyazi_animasyonlari || {yok: "Yok"})],
+       ["range", "altyazi.anim_sure", "Animasyon süresi (sn)", 0.05, 1, 0.05],
        ["select", "altyazi.konum", "Konum", OPT.konum], ["range", "altyazi.boyut", "Boyut", 30, 160, 1],
        ["select", "altyazi.renk", "Renk", colorOpts(a.renk)], ["select", "altyazi.vurgu", "Vurgu rengi", colorOpts(a.vurgu)],
        ["toggle", "altyazi.buyuk_harf", "BÜYÜK HARF"], ["select", "altyazi.dil", "Dil", OPT.dil]].map(it => ctlHtml(it, getP(d, it[1]))).join("") +
@@ -1069,7 +1085,8 @@ function renderEdInspector() {
   if (T === "aktar") {
     html += grp("🎚 Kalite", ctlHtml(["chips", "cikis.kalite", null, [["taslak", "⚡ Taslak 720p"], ["normal", "✔ Normal 1080p"], ["yuksek", "💎 Yüksek"]]], d.cikis.kalite), "kalite");
     const cur = d.format.oran;
-    html += grp("📐 Birden fazla formatta kaydet", `<div class="fmt-grid">${[["9:16", "📱 9:16", "TikTok · Reels · Shorts"], ["16:9", "🖥 16:9", "YouTube"], ["1:1", "⬛ 1:1", "Instagram kare"], ["4:5", "▯ 4:5", "Instagram dikey"], ["orijinal", "🎞 Orijinal", "kaynak oranı"]].map(([v, l, h]) => `<label class="fmt"><input type="checkbox" data-fmt="${v}" ${v === cur || (cur === "orijinal" && v === "9:16") ? "checked" : ""}><b>${l}</b><span>${h}</span></label>`).join("")}</div>
+    if (typeof profHtml === "function") html += profHtml();
+    html += grp("📐 Sadece oran seçerek kaydet", `<div class="fmt-grid">${[["9:16", "📱 9:16", "TikTok · Reels · Shorts"], ["16:9", "🖥 16:9", "YouTube"], ["1:1", "⬛ 1:1", "Instagram kare"], ["4:5", "▯ 4:5", "Instagram dikey"], ["orijinal", "🎞 Orijinal", "kaynak oranı"]].map(([v, l, h]) => `<label class="fmt"><input type="checkbox" data-fmt="${v}" ${v === cur || (cur === "orijinal" && v === "9:16") ? "checked" : ""}><b>${l}</b><span>${h}</span></label>`).join("")}</div>
       <button class="primary full" id="btnMulti">💾 Seçili formatlarda kaydet</button>`, "coklu");
     html += grp("⏳ Kaydetme sırası", `<div class="hint">Birden çok projeyi sıraya ekle; sen düzenlemeye devam ederken arka arkaya kaydedilir.</div>
       <button class="ghost full" id="btnQueue">＋ Bu projeyi sıraya ekle (seçili formatlarda)</button>
@@ -1142,6 +1159,7 @@ function drawLayers() {
 }
 const playingPrev = () => S.lastPrev && decodeURIComponent($("#player").src).endsWith("yol=" + S.lastPrev.cikti);
 function lyPlayhead() {
+  if (typeof ztPlayhead === "function" && !(window.LIVE && LIVE.on)) ztPlayhead();
   const h = $("#lyHead");
   if (!h || !S.edit) return;
   const live = window.LIVE && LIVE.on, on = live || playingPrev(), lane = $("#lyRuler");
@@ -1323,10 +1341,10 @@ async function qPoll() {
     if (q.some(j => j.durum === "bekliyor" || j.durum === "calisiyor")) qTimer = setTimeout(qPoll, 1500);
   } catch (e) {}
 }
-function edQueueSave(label) {
+function edQueueSave(label, opt) {
   clearTimeout(S.edSaveT);
   S.edSaveT = setTimeout(async () => {
-    try { applyEdit(await api("/api/edit/save", {yol: S.edit.kaynak, durum: ed(), etiket: label})); maybeAutoPrev(); }
+    try { applyEdit(await api("/api/edit/save", {yol: S.edit.kaynak, durum: ed(), etiket: label, kaydir: !(opt && opt.kaydir === false)})); maybeAutoPrev(); }
     catch (e) { addMsg("bot", "⚠️ " + e.message); }
   }, label ? 0 : 500);
 }
@@ -1337,6 +1355,17 @@ function maybeAutoPrev() {
   autoPrevT = setTimeout(() => edRender(true, true), 1200);
 }
 $("#edInspector").addEventListener("change", e => {
+  if (e.target.id === "tHazir") {
+    S.tHazir = e.target.value;
+    const hz = (S.cat?.yazi_hazir || {})[e.target.value];
+    if (hz) for (const [k, v] of Object.entries(hz[1])) {
+      const el = {stil: "#tStil", font: "#tFont", renk: "#tRenk", kenar: "#tKenar", arka: "#tArka", golge: "#tGolge", buyuk_harf: "#tUpper"}[k];
+      if (!el || !$(el)) continue;
+      if ($(el).type === "checkbox") $(el).checked = !!v;
+      else { if (![...$(el).options].some(o => o.value === v)) $(el).add(new Option(v, v)); $(el).value = v; }
+    }
+    return;
+  }
   const el = e.target;
   if (el.dataset.kwk == null || !S.edit) return;
   const kw = ed().altyazi.kelimeler || (ed().altyazi.kelimeler = {}), w = S.kw.list[+el.dataset.kwi];
@@ -1366,6 +1395,8 @@ $("#edInspector").addEventListener("click", async e => {
   if (!S.edit) return;
   const chip = e.target.closest(".chip");
   if (chip && chip.dataset.k) { setP(ed(), chip.dataset.k, chip.dataset.v); return edQueueSave("Elle ayar"); }
+  const zr = e.target.closest("[data-zt-run]");
+  if (zr) return zr.dataset.ztRun === "sessiz" ? ztSilenceScan() : (S.edTab = "ruzo", renderEdInspector(), ztBeatScan());
   const cmd = e.target.closest("[data-cmd]");
   if (cmd) return edSend(cmd.dataset.cmd);
   const pos = e.target.closest("[data-pos]");
@@ -1518,7 +1549,12 @@ $("#edInspector").addEventListener("click", async e => {
     if (!metin) return $("#tTxt").focus();
     const bas = simdiOut();
     const son = +(bas + Math.max(0.5, +$("#tSure").value || 3)).toFixed(2);
-    ed().yazilar.push({metin, bas, son, konum: S.pg.yazi, boyut: +$("#tBoy").value, renk: $("#tRenk").value, animasyon: $("#tAnim").value, stil: $("#tStil").value});
+    const y = {metin, bas, son, konum: S.pg.yazi, boyut: +$("#tBoy").value, renk: $("#tRenk").value, animasyon: $("#tAnim").value, stil: $("#tStil").value,
+      font: $("#tFont").value, kenar: $("#tKenar").value, arka: $("#tArka").value, kalinlik: +$("#tKal").value, golge: $("#tGolge").checked,
+      buyuk_harf: $("#tUpper").checked, cikis: $("#tCikis").value};
+    const hz = (S.cat?.yazi_hazir || {})[$("#tHazir").value];
+    if (hz) Object.assign(y, hz[1]);
+    ed().yazilar.push(y);
     if ($("#tSes").checked) ed().sesefektler.push({ad: "pop", zaman: bas, seviye: 1, sure: 0});
     return edQueueSave(`Yazı: ${metin.slice(0, 30)}`);
   }
@@ -1667,6 +1703,18 @@ $("#btnEdSave").onclick = () => edRender(false);
 async function edSend(text) {
   addMsg("user", S.edit ? `[✂️ ${S.edit.ad}] ${text}` : text);
   if (!S.edit) return addMsg("bot", "Önce soldaki klasörlerden düzenlemek istediğin videoya tıkla, sonra komutunu yaz.");
+  if (!/^\s*(son komutu tekrarla|tekrarla)\s*$/i.test(text)) { S.lastCmd = text; localStorage.setItem("sonKomut", text); }
+  const low = text.toLocaleLowerCase("tr");
+  // silme ve ritim kurgusu önce öneri olarak gelir; kullanıcı onaylamadan hiçbir şey kesilmez
+  if (/(boşluk|bosluk|sessiz)/.test(low) && /(sil|kes|at|temizle|çıkar|cikar|bul)/.test(low) && !/(geri|ekle)/.test(low)) {
+    addMsg("bot", "🔇 Sessiz yerleri arıyorum. Hiçbirini kendim silmeyeceğim: zaman çizelgesinde kırmızıyla işaretleyeceğim, sen seçip “Seçilenleri kes” deyince kesilecek.");
+    return ztSilenceScan();
+  }
+  if (/(ritm|vuruş|vurus|beat)/.test(low) && /(kes|kurgu|eşle|esle|göre|gore|öner|oner)/.test(low)) {
+    addMsg("bot", "🥁 Müzik ritmini ve sahneleri inceliyorum. Öneriler 💎 RÜZO › Ritim bölümünde listelenecek; sen onaylamadan videoda hiçbir şey değişmeyecek.");
+    S.edTab = "ruzo"; renderEdInspector();
+    return ztBeatScan();
+  }
   $("#btnSend").disabled = true;
   try {
     const before = S.edit.klipler.length, csBefore = ed().sansurler.length;
@@ -1787,7 +1835,7 @@ function edShortcut(e) {
     case "a": case "A": btn("#btnMarkA"); return true;
     case "b": case "B": btn("#btnCutB"); return true;
     case "p": case "P": btn("#btnEdPrev"); return true;
-    case "1": case "2": case "3": case "4": case "5": case "6":
+    case "1": case "2": case "3": case "4": case "5": case "6": case "7":
       S.edTab = ED_TABS[+k - 1][0]; localStorage.setItem("edTab", S.edTab); if (S.edit) renderEdInspector(); return true;
     case "Delete": case "Backspace": return lyDelete();
     case "/": e.preventDefault(); $("#chatText").focus(); return true;

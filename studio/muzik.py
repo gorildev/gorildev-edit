@@ -688,6 +688,246 @@ def _tropikal():
     return p.bitir(drive=1.15)
 
 
+# ------------------------------------------------------------------ house ailesi (3.6.8)
+def sub(m, dur, vel=1.0):
+    """Saf sinüs alt bas (deep house)."""
+    t = _t(dur + 0.04)
+    x = np.sin(2 * np.pi * mf(m) * t) + 0.18 * np.sin(4 * np.pi * mf(m) * t)
+    env = np.clip(t / 0.008, 0, 1) * np.clip((dur + 0.04 - t) / 0.04, 0, 1)
+    return vel * 0.6 * np.tanh(1.2 * x) * env
+
+
+def stab(m, dur, vel=1.0):
+    """Kısa, filtreli akor vuruşu (deep house organ / stab)."""
+    return vel * saw(m, min(dur, 0.22), nh=5, attack=0.004, release=0.12, detune=0.003) * 1.6
+
+
+def pad(m, dur, vel=1.0):
+    return saw(m, dur, nh=4, attack=0.9, release=1.2, vel=vel, detune=0.006)
+
+
+def conga(f, dec=0.2, seed=31):
+    return 0.7 * tom(f, dec, seed)
+
+
+def rim(seed=33):
+    t = _t(0.06)
+    x = np.sin(2 * np.pi * 1700 * t) * np.exp(-t / 0.006)
+    n = _fft_filter(np.random.default_rng(seed).uniform(-1, 1, len(t)), 2500, 9000) * np.exp(-t / 0.01)
+    return 0.8 * x + 0.5 * n
+
+
+def _pump(n, sb, depth=0.55, start=0):
+    """Kick'e bağlı 'nefes alan' ses (sidechain): her vuruşta kısılıp açılır."""
+    i = np.arange(n) / SR
+    ph = ((i / sb) % 1.0)
+    return 1 - depth * np.exp(-ph * 7)
+
+
+def _mix(dr, mu, depth=0.55, hi=None, drive=1.25):
+    """Davul ve müzik katmanını sidechain ile birleştirir."""
+    env = _pump(len(mu.L), dr.sb, depth)
+    dr.L += mu.L * env
+    dr.R += mu.R * env
+    return dr.bitir(hi=hi, drive=drive)
+
+
+def _house_drums(p, bar, K, C, H, HO, sh=None, full=True, clap_on=True, shuffle=0.0):
+    b0 = bar * 4
+    for s_ in range(4):
+        p.add(K, b0 + s_, 0.95)
+        if full:
+            p.add(HO, b0 + s_ + 0.5, 0.26, 0.2)
+    if clap_on:
+        p.add(C, b0 + 1, 0.5)
+        p.add(C, b0 + 3, 0.5)
+    if full:
+        for s_ in range(16):
+            bb = b0 + s_ * 0.25 + (shuffle if s_ % 2 else 0)
+            p.add(H, bb, 0.09 + (0.04 if s_ % 4 == 2 else 0), -0.3)
+            if sh is not None:
+                p.add(sh, bb + 0.02, 0.1, 0.35)
+
+
+def _deep_house():
+    dr, mu = Parca(122, 32, 101), Parca(122, 32, 102)
+    prog = [[57, 60, 64, 67, 71], [50, 53, 57, 60, 64], [52, 55, 59, 62], [53, 57, 60, 64]]   # Am9 Dm9 Em7 Fmaj7
+    roots = [33, 38, 40, 41]
+    K, C, H, HO, SH = kick(120, 46, 0.3, 0.2), clap(), hat(), hat(True), shaker()
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[(bar // 2) % 4], roots[(bar // 2) % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            _house_drums(dr, bar, K, C, H, HO, SH, full=bar >= 4, clap_on=bar >= 8, shuffle=0.04)
+        if bar >= 4 and not brk:
+            for k in (0.75, 1.5, 2.75, 3.5):
+                mu.add(sub(rt + 12 * (k == 3.5), 0.42 * mu.sb), b0 + k, 0.7)
+        if bar >= 8:
+            for k in ((0.5, 2.5) if not brk else (0,)):
+                mu.chord(rhodes, ch, b0 + k, (1.2 if not brk else 3.8) * mu.sb, 0.75, strum=0.012)
+        if bar >= 16 and not brk:
+            mu.chord(stab, ch[:3], b0 + 1.75, 0.2, 0.35)
+        if bar >= 12:
+            mu.chord(pad, ch[:4], b0, 4 * mu.sb, 0.22)
+    mu.add(swell(4 * mu.sb * 0.95), 27 * 4, 0.45)
+    return _mix(dr, mu, 0.5, hi=9000)
+
+
+def _melodic_house():
+    dr, mu = Parca(122, 32, 111), Parca(122, 32, 112)
+    prog = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]                 # Am F C G
+    roots = [33, 29, 36, 31]
+    arp = [0, 1, 2, 1, 2, 0, 1, 2, 0, 2, 1, 2, 0, 1, 2, 1]
+    K, C, H, HO = kick(130, 48, 0.26), clap(), hat(), hat(True)
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[(bar // 2) % 4], roots[(bar // 2) % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            _house_drums(dr, bar, K, C, H, HO, None, full=bar >= 4, clap_on=bar >= 8)
+        if not brk and bar >= 2:
+            for k in range(8):
+                mu.add(bass(rt + (12 if k % 2 else 0), 0.45 * mu.sb, bright=0.5), b0 + k * 0.5 + 0.25 * (k % 2 == 0), 0.45)
+        if bar >= 6:
+            for k, a in enumerate(arp):
+                mu.add(pluck(ch[a] + 12 + (12 if k % 8 == 7 else 0), 0.22, bright=8), b0 + k * 0.25, 0.55,
+                       0.35 * math.sin(k))
+        if bar >= 10:
+            mu.chord(pad, [n - 12 for n in ch] + [ch[0]], b0, 4 * mu.sb, 0.38)
+        if bar >= 16 and not brk and bar % 2 == 0:
+            for k, m in enumerate([ch[2] + 24, ch[1] + 24, ch[0] + 24, ch[1] + 24]):
+                mu.add(bell(m, 0.9), b0 + k, 0.3, 0.2)
+    mu.add(swell(8 * mu.sb * 0.95), 26 * 4, 0.55)
+    return _mix(dr, mu, 0.6, hi=11000)
+
+
+def _afro_house():
+    dr, mu = Parca(120, 32, 121), Parca(120, 32, 122)
+    prog = [[57, 60, 64], [55, 59, 62], [53, 57, 60], [55, 59, 62]]                 # Am G F G
+    roots = [33, 31, 29, 31]
+    K, C, H, SH = kick(115, 44, 0.32, 0.15), clap(), hat(), shaker()
+    CL, CH_ = conga(220, 0.18), conga(330, 0.14, 32)
+    motif = [(0, 0), (0.75, 2), (1.5, 1), (2.25, 0), (2.5, 2), (3.25, 1)]
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            for s_ in range(4):
+                dr.add(K, b0 + s_, 0.9)
+            if bar >= 8:
+                dr.add(C, b0 + 1, 0.35)
+                dr.add(C, b0 + 3, 0.35)
+        for s_ in range(16):
+            dr.add(SH, b0 + s_ * 0.25, 0.12 + 0.05 * (s_ % 2), 0.3)
+        if bar >= 2:
+            for k in (0.0, 0.75, 1.5, 2.5, 3.0, 3.5):
+                dr.add(CL if k in (0.0, 1.5, 3.0) else CH_, b0 + k, 0.45, -0.35 if k in (0.75, 2.5) else 0.35)
+        if not brk and bar >= 4:
+            for k, d in ((0.0, 0.6), (1.25, 0.4), (2.0, 0.6), (3.25, 0.5)):
+                mu.add(bass(rt, d * mu.sb, bright=0.4), b0 + k, 0.55)
+        if bar >= 8:
+            for k, a in motif:
+                mu.add(marimba(ch[a] + 12, 0.5), b0 + k, 0.55, 0.25 * (a - 1))
+        if bar >= 12:
+            mu.chord(pad, ch, b0, 4 * mu.sb, 0.22)
+        if bar >= 16 and not brk and bar % 4 == 0:
+            for k, m in enumerate([ch[0] + 24, ch[2] + 24, ch[1] + 24]):
+                mu.add(whistle(m, 0.9 * mu.sb), b0 + k * 1.33, 0.35, 0.1)
+    return _mix(dr, mu, 0.4, hi=10000)
+
+
+def _organic_house():
+    dr, mu = Parca(118, 32, 131), Parca(118, 32, 132)
+    prog = [[50, 53, 57, 60], [46, 50, 53, 57], [48, 52, 55, 59], [45, 48, 52, 55]]   # Dm7 Bbmaj7 Cmaj7 Am7
+    roots = [38, 34, 36, 33]
+    K, H, SH, RM = kick(110, 45, 0.3, 0.1), hat(), shaker(), rim()
+    CG = conga(260, 0.2)
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[(bar // 2) % 4], roots[(bar // 2) % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            for s_ in range(4):
+                dr.add(K, b0 + s_, 0.8)
+            dr.add(RM, b0 + 1.5, 0.35)
+            dr.add(RM, b0 + 3.75, 0.3)
+        for s_ in range(8):
+            dr.add(SH, b0 + s_ * 0.5 + 0.25, 0.14, 0.3)
+        if bar >= 4:
+            dr.add(CG, b0 + 2.75, 0.4, -0.3)
+            dr.add(H, b0 + 0.5, 0.08)
+        if not brk and bar >= 4:
+            for k in (0.0, 1.5, 2.5):
+                mu.add(sub(rt, 0.9 * mu.sb), b0 + k, 0.6)
+        for k in range(8):                              # gitar benzeri yumuşak pluck
+            if bar >= 2:
+                mu.add(pluck(ch[(k * 3) % 4] + 12, 0.5, bright=5), b0 + k * 0.5, 0.48, 0.4 * ((-1) ** k))
+        if bar >= 8:
+            mu.chord(rhodes, ch, b0, 3.6 * mu.sb, 0.62)
+        if bar >= 16 and not brk and bar % 2 == 1:
+            for k, m in enumerate([ch[3] + 12, ch[2] + 12, ch[1] + 12]):
+                mu.add(whistle(m, 0.8 * mu.sb), b0 + k, 0.3)
+    return _mix(dr, mu, 0.35, hi=8000)
+
+
+def _chill_house():
+    dr, mu = Parca(115, 32, 141), Parca(115, 32, 142)
+    prog = [[52, 55, 59, 62], [57, 60, 64, 67], [50, 53, 57, 60], [55, 59, 62, 65]]   # Em7 Am7 Dm7 G7
+    roots = [40, 33, 38, 31]
+    K, C, H, HO = kick(105, 46, 0.26, 0.1), clap(), hat(), hat(True)
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[bar % 4], roots[bar % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            for s_ in range(4):
+                dr.add(K, b0 + s_, 0.75)
+                dr.add(HO, b0 + s_ + 0.5, 0.16, 0.2)
+            dr.add(C, b0 + 1, 0.3)
+            dr.add(C, b0 + 3, 0.3)
+        for s_ in range(8):
+            dr.add(H, _swing(b0 + s_ * 0.5, 0.08), 0.08, -0.25)
+        if not brk:
+            for k in (0.0, 1.75, 2.5):
+                mu.add(bass(rt, 0.6 * mu.sb, bright=0.2), b0 + k, 0.5)
+        for k in (0.0, 1.5, 2.5) if not brk else (0.0,):
+            mu.chord(piano, ch, b0 + k, (0.9 if not brk else 3.8) * mu.sb, 0.55, strum=0.015)
+        if bar >= 8:
+            mu.chord(pad, ch, b0, 4 * mu.sb, 0.18)
+    return _mix(dr, mu, 0.3, hi=7000, drive=1.15)
+
+
+def _progressive_house():
+    dr, mu = Parca(126, 32, 151), Parca(126, 32, 152)
+    prog = [[54, 57, 61], [50, 54, 57], [57, 61, 64], [52, 56, 59]]                 # F#m D A E
+    roots = [30, 26, 33, 28]
+    K, C, H, HO = kick(135, 48, 0.24), clap(), hat(), hat(True)
+    for bar in range(32):
+        b0 = bar * 4
+        ch, rt = prog[(bar // 2) % 4], roots[(bar // 2) % 4]
+        brk = 24 <= bar < 28
+        if not brk:
+            _house_drums(dr, bar, K, C, H, HO, None, full=bar >= 4, clap_on=bar >= 8)
+        if not brk and bar >= 4:
+            for k in range(4):                          # yuvarlanan offbeat bas
+                for j in (0.25, 0.5, 0.75):
+                    mu.add(bass(rt, 0.2 * mu.sb, bright=0.7), b0 + k + j, 0.42)
+        if bar >= 8:
+            for k in range(16):
+                mu.add(pluck(ch[k % 3] + 24 - (12 if k % 4 == 3 else 0), 0.18, bright=10), b0 + k * 0.25, 0.46,
+                       0.3 * ((-1) ** k))
+        lvl = 0.16 + 0.24 * min(1, max(0, (bar - 8) / 8)) if bar < 16 else 0.4
+        if bar >= 8 or brk:
+            mu.chord(saw, ch + [ch[0] + 12], b0, 4 * mu.sb, lvl, nh=9, attack=0.5, release=0.8)
+        if bar in (15, 27):
+            mu.add(swell(4 * mu.sb * 0.95), b0, 0.6)
+            for r in range(8):
+                dr.add(C, b0 + 2 + r * 0.25, 0.2 + 0.05 * r)
+    return _mix(dr, mu, 0.6, hi=12000, drive=1.35)
+
+
 KUTUPHANE = {
     "trap": ("Trap beat", "Sert, modern (140 BPM)", _trap),
     "lofi": ("Lo-fi", "Sakin, sıcak, vlog (80 BPM)", _lofi),
@@ -704,6 +944,12 @@ KUTUPHANE = {
     "chiptune": ("8-bit oyun", "Oyun, retro, eğlenceli (140 BPM)", _chiptune),
     "drill": ("Drill", "Karanlık, kaymalı 808 (142 BPM)", _drill),
     "tropikal": ("Tropikal", "Yaz, plaj, marimba (105 BPM)", _tropikal),
+    "deep_house": ("Deep House", "Derin bas, rhodes akorları, gece (122 BPM)", _deep_house),
+    "melodic_house": ("Melodic House", "Arpej, duygusal, yükselen (122 BPM)", _melodic_house),
+    "afro_house": ("Afro House", "Konga, marimba, ritmik (120 BPM)", _afro_house),
+    "organic_house": ("Organic House", "Doğal, sıcak, flüt (118 BPM)", _organic_house),
+    "chill_house": ("Chill House", "Rahat, piyano, gün batımı (115 BPM)", _chill_house),
+    "progressive_house": ("Progressive House", "Büyüyen enerji, drop (126 BPM)", _progressive_house),
 }
 ESANLAM = {"trap": ("trap", "rap", "hiphop", "hip hop", "sert"), "lofi": ("lofi", "lo-fi", "lo fi", "sakin", "chill", "rahat"),
            "epik": ("epik", "epic", "sinematik", "film muzigi", "guclu"), "gerilim": ("gerilim", "korku", "gizem", "gerginlik", "suspense"),
@@ -712,7 +958,10 @@ ESANLAM = {"trap": ("trap", "rap", "hiphop", "hip hop", "sert"), "lofi": ("lofi"
            "phonk": ("phonk", "drift", "araba edit", "fonk"), "reggaeton": ("reggaeton", "regaton", "latin", "dembow"),
            "akustik": ("akustik", "gitar", "acoustic"), "motivasyon": ("motivasyon", "motive", "ilham", "basari muzigi", "spor muzigi"),
            "retro": ("retro", "synthwave", "80ler", "80'ler", "neon muzik"), "chiptune": ("8 bit", "8-bit", "8bit", "oyun muzigi", "chiptune", "atari"),
-           "drill": ("drill",), "tropikal": ("tropikal", "tropical", "plaj", "yaz muzigi", "marimba")}
+           "drill": ("drill",), "tropikal": ("tropikal", "tropical", "plaj", "yaz muzigi", "marimba"),
+           "deep_house": ("deep house", "deephouse", "deep"), "melodic_house": ("melodic house", "melodik house", "melodic"),
+           "afro_house": ("afro house", "afrohouse", "afro"), "organic_house": ("organic house", "organik house", "organic", "organik"),
+           "chill_house": ("chill house", "chillhouse"), "progressive_house": ("progressive house", "progresif", "progressive")}
 
 
 def _write(path, x):
@@ -763,7 +1012,8 @@ def catalog():
 
 def find(t):
     """Normalleştirilmiş metinde geçen kütüphane stili (özel türler genel kelimelerden önce)."""
-    order = ["phonk", "reggaeton", "drill", "chiptune", "retro", "tropikal", "akustik", "motivasyon"]
+    order = ["deep_house", "melodic_house", "afro_house", "organic_house", "chill_house", "progressive_house",
+             "phonk", "reggaeton", "drill", "chiptune", "retro", "tropikal", "akustik", "motivasyon"]
     for k, words in sorted(ESANLAM.items(), key=lambda kv: order.index(kv[0]) if kv[0] in order else 99):
         if any(w in t for w in words):
             return k

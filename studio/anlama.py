@@ -114,6 +114,50 @@ def quote_text(raw):
     return raw
 
 
+# ------------------------------------------------------------------ farklı söyleyişleri tanıdık kalıba çevir
+_TR_LOW = str.maketrans("İIŞĞÜÖÇ", "iışğüöç")
+_SN = r"(\d+(?:[.,]\d+)?)\s*\.?\s*(?:saniye|sn|saniy)\w*"
+
+
+def _denorm(out, raw):
+    """Normalize edilmiş kelimeleri kullanıcının yazdığı (Türkçe harfli) hâline geri çevirir."""
+    back = {_norm(w): w.translate(_TR_LOW).lower() for w in raw.split()}
+    return " ".join(back.get(w, w) for w in out.split())
+
+
+def rephrase(raw):
+    """'yazı ekle merhaba' → 'yazı ekle: merhaba'; 'kesme yap 3. saniyede' → '3. saniyede ikiye böl';
+    'kutu koy yüzüne' → 'yüzüne sansür koy'. Tanımadığı metni aynen döndürür."""
+    r = raw.strip()
+    low = _norm(r)
+    # klibi böl: "kesme yap 3. saniyede", "3. saniyede kes", "3.5 sn'de böl", "3. saniyeden ikiye ayır"
+    m = (re.fullmatch(r"(?:bir |bi )?(?:kesme|kesim|bolme)\s+(?:yap|koy|ekle|at)\s+" + _SN + r"(?:de|da|te|ta|den|dan)?", low)
+         or re.fullmatch(_SN + r"(?:de|da|te|ta|den|dan)\s+(?:bir |bi )?(?:kes|bol|ayir|kesme yap|kesim yap|bolme yap|ikiye ayir)", low)
+         or re.fullmatch(r"(?:kes|bol)\s+" + _SN + r"(?:de|da|te|ta|den|dan)", low))
+    if m:
+        return f"{m.group(1).replace(',', '.')}. saniyede ikiye böl"
+    # yazı: "yazı ekle merhaba", "3. saniyede yazı koy selam millet", "başlık yaz Yeni Video"
+    if not re.search(r"[\"“”«»:]", r):
+        m = re.match(r"^(.*?)(?<!\w)(yaz[ıi]|metin|başl[ıi]k|baslik)\s+(ekle|koy|yaz|yazd[ıi]r|bas)\s+(.+)$", r, re.I)
+        if m and not re.search(r"alt\s*$", m.group(1), re.I):
+            rest = m.group(4).strip()
+            first = rest.split()[0].strip(".,!?")
+            if not _CTRL.match(first) and not _VERB_AFTER.match(first):
+                return f"{m.group(1)}{m.group(2)} {m.group(3)}: {rest}"
+    # sansür kutusu: "kutu koy yüzüne", "yüzüne siyah kutu koy", "plakaya kutu at"
+    from .edit_extra import SANSUR_NESNE
+    m = re.fullmatch(r"((?:siyah|bulanik|pikselli|bulanık)\s+)?(?:kutu|bant|sansur)\s+(?:koy|ekle|at|yap)\s+(.+)", low)
+    if m and any(w in m.group(2) for w in SANSUR_NESNE):
+        return _denorm(f"{m.group(2)} {(m.group(1) or '').replace('bulanık', 'bulanik')}sansür koy", r)
+    m = re.fullmatch(r"(.+?)\s+(siyah|pikselli|bulanik)\s+(?:bant|bantla|kutu|kutuyla|sansur|sansurle)\s*(?:kapat|gizle|ort|koy|yap)?", low)
+    if m and any(re.search(r"\b" + w, m.group(1)) for w in SANSUR_NESNE if w not in ("kutu", "kutuyu")):
+        return _denorm(f"{m.group(1)} {m.group(2)} sansür koy", r)
+    if (re.search(r"\bkutu(?:su)?\s+(?:koy|ekle|at|yerlestir|yap)\b", low) and not re.search(r"yazi|altyazi|metin|baslik", low)
+            and any(re.search(r"\b" + w, low) for w in SANSUR_NESNE if w not in ("kutu", "kutuyu"))):
+        return re.sub(r"\b[Kk]utu(su)?(?=\s+(?:koy|ekle|at|yerleştir|yerlestir|yap)\b)", "sansür", r)
+    return raw
+
+
 # ------------------------------------------------------------------ bölme
 _STRONG = re.compile(r"(?<!\d)[.!?;]+\s+|\n+|\s*,?\s+(?:ardından|ayrıca|bir de|ondan sonra|daha sonra|sonrasında)\s+|"
                      r"\s*(?:,|\bve)\s+sonra\s+", re.I)
@@ -203,6 +247,9 @@ _ZAMAN_TOK = re.compile(r"^(\d[\d.,:]*\.?\w*|sn|saniye\w*|dakika\w*|dk|aras[ıi]
                         r"sonra|[öo]nce|itibaren)$", re.I)
 
 
+_TIP_TOK = re.compile(r"^(siyah|bulanik|pikselli|piksel|mozaik|mozaikli|bant|bantla|bantli)$")
+
+
 def _mask_objects(cmd):
     """Sansür komutundaki nesne adlarını geçici adla değiştirir: "kamerayı sansürle" kamera sesi, "davulu sansürle"
     davul sesi, "silahı sansürle" silme komutu, "dramayı sansürle" dram filtresi eklemesin.
@@ -223,7 +270,7 @@ def _mask_objects(cmd):
         if any(_FIIL.match(_norm(x).strip(".,!?")) for x in toks):
             cut = j + 1                               # "videoyu yavaşlat ve yüzü sansürle": öncesi ayrı komut
             break
-        objs = [x for x in toks if not _ZAMAN_TOK.match(x.strip(".,"))]
+        objs = [x for x in toks if not _ZAMAN_TOK.match(x.strip(".,")) and not _TIP_TOK.match(_norm(x).strip(".,"))]
         if not objs:
             continue
         if all(re.match(r"^(videoyu|videoya|goruntuyu|goruntuye|her seyi|hepsini|tamamini|ekrani)$", _norm(x).strip(".,"))
@@ -236,7 +283,7 @@ def _mask_objects(cmd):
         names[ph] = _censor_names(" ".join(objs) + " sansürle", 1)[0]
         keep, put = [], False
         for x in toks:
-            if _ZAMAN_TOK.match(x.strip(".,")):
+            if _ZAMAN_TOK.match(x.strip(".,")) or _TIP_TOK.match(_norm(x).strip(".,")):
                 keep.append(x)
             elif not put:
                 keep.append(ph)
@@ -275,6 +322,8 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                     for b in new.get("sansurler", []):
                         if isinstance(b.get("ad"), str) and ph in b["ad"]:
                             b["ad"] = b["ad"].replace(ph, real)
+                            b["ad"] = re.sub(r"\s+(siyah|bulan[ıi]k|pikselli|piksel|mozaik\w*|bant\w*)\b", "", b["ad"]).strip()
+                reply = re.sub(r"(: [^.:]+?)\s+(siyah|bulan[ıi]k|pikselli|piksel)(?=\.)", r"\1", reply)
                 return new, reply, r[2]
         return run0(cmd, state)
 
@@ -283,6 +332,11 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
 
     def attempt(cmd, state):
         """Tek parça: olduğu gibi → tırnaksız yazı → yazım düzeltme. Dönüş: (sonuç ya da None, not)."""
+        rp = rephrase(strip_filler(cmd))
+        if rp != strip_filler(cmd):
+            r = run(quote_text(rp), state)
+            if ok(r):
+                return r, ""
         r = run(cmd, state)
         if ok(r):
             return r, ""

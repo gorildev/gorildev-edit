@@ -7,7 +7,7 @@ import copy
 import re
 from pathlib import Path
 
-from . import editor, edit_extra
+from . import editor, edit_extra, cikartma
 from .local_ai import _norm, _has
 
 NUM = r"(\d+(?:[.,]\d+)?)"
@@ -107,7 +107,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
     secili: arayüzde seçili klibin sırası (zaman komutları başka klip belirtilmezse ona uygulanır).
     """
     s = copy.deepcopy(st)
-    raw = command.strip()
+    raw = cikartma.emoji_kelime(command.strip())
     t0 = _norm(raw)
     done = []
     action = None
@@ -191,7 +191,7 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
             clips[a], clips[b] = clips[b], clips[a]
             done.append(f"{a + 1}. ve {b + 1}. klibin yeri değişti")
         elif _has(t, "kopyala", "cogalt", "tekrarla", "iki kere", "2 kere", "bir daha"):
-            clips.insert(ref + 1, copy.deepcopy(clips[ref]))
+            clips.insert(ref + 1, {**copy.deepcopy(clips[ref]), "id": editor.new_id()})
             done.append(f"{label(ref)} kopyalandı")
         elif _has(t, "basa al", "en basa", "basa tasi", "one al", "basa koy"):
             clips.insert(0, clips.pop(ref))

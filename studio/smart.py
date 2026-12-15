@@ -205,7 +205,28 @@ def hook(st, dur_of, sure=2.5):
 
     Dönüş: (yeni durum, {"ci", "a", "b"}) ya da (durum, None).
     """
+    best = find_hook(st, dur_of, sure)
+    if not best:
+        return st, None
+    return insert_hook(st, best), best
+
+
+def insert_hook(st, best, gecis="flash", gecis_suresi=0.3):
+    """Seçilen anı (klip `ci`, kaynakta a–b) videonun başına kopyalar; orijinal video olduğu gibi kalır."""
+    s = copy.deepcopy(st)
+    src = s["klipler"][best["ci"]]
+    h = editor.normalize_clip({**copy.deepcopy(src), "kes": {"bas": best["a"], "son": best["b"]}, "silinenler": [],
+                               "rampa": "yok", "hareket": "yok", "gecis": "kesme", "id": editor.new_id(), "hook": True})
+    s["klipler"].insert(0, h)
+    s["klipler"][1]["gecis"] = gecis
+    s["klipler"][1]["gecis_suresi"] = gecis_suresi
+    return s
+
+
+def find_hook(st, dur_of, sure=2.5, top=1):
+    """En çarpıcı `sure` saniyelik an: {"ci", "a", "b", "v"} (top > 1 ise birbiriyle çakışmayan adaylar listesi)."""
     clips = st["klipler"]
+    cands = []
     best = None
     for ci, c in enumerate(clips):
         if c.get("kare", -1) >= 0:
@@ -231,16 +252,16 @@ def hook(st, dur_of, sure=2.5):
                 # ilk saniyeler zaten başta: oradan seçmenin anlamı yok
                 if ci == 0 and i * step < 1.0:
                     val *= 0.6
+                a = round(i * step, 2)
+                cands.append({"ci": ci, "a": a, "b": round(min(e0, a + sure), 2), "v": round(val, 4)})
                 if best is None or val > best["v"]:
-                    a = round(i * step, 2)
-                    best = {"ci": ci, "a": a, "b": round(min(e0, a + sure), 2), "v": val}
-    if not best:
-        return st, None
-    s = copy.deepcopy(st)
-    src = s["klipler"][best["ci"]]
-    h = editor.normalize_clip({**copy.deepcopy(src), "kes": {"bas": best["a"], "son": best["b"]}, "silinenler": [],
-                               "rampa": "yok", "hareket": "yok", "gecis": "kesme"})
-    s["klipler"].insert(0, h)
-    s["klipler"][1]["gecis"] = "flash"
-    s["klipler"][1]["gecis_suresi"] = 0.3
-    return s, best
+                    best = cands[-1]
+    if top <= 1:
+        return best
+    out = []
+    for c in sorted(cands, key=lambda c: -c["v"]):
+        if all(c["ci"] != o["ci"] or c["b"] <= o["a"] or c["a"] >= o["b"] for o in out):
+            out.append(c)
+        if len(out) >= top:
+            break
+    return out

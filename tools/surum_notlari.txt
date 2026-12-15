@@ -1,3 +1,38 @@
+Sürüm 3.6.8: 💎 RÜZO SPECIAL + CapCut tarzı zaman çizelgesi + öneri → onay düzeni
+• Hiçbir şey kendiliğinden yapılmaz: video yükleyince otomatik edit YOK. Akış: videoları ekle → zaman çizelgesinde sırala
+  → 💎 RÜZO › Analiz et → önerileri incele (istemediğinin işaretini kaldır, süreleri/yazıları değiştir) → ✂ EDIT → izle →
+  beğenmediğini zaman çizelgesinden tek tek sil → kaydet.
+• RÜZO önerileri: görüntü ve ses için ayrı fade giriş/çıkış, her kesimde kısa kararma (her biri ayrı düzenlenir/silinir),
+  giriş-çıkış animasyonlu altyazı, en çarpıcı anı başa kopyalayan hook (orijinal video olduğu gibi kalır, hangi an
+  olacağını sen seçersin), hook başlığı ve başlıklı Reels kapağı. Değerleri "Varsayılan olarak kaydet" ile saklayabilirsin.
+• Yeni zaman çizelgesi: video, altyazı, yazı, çıkartma, efekt, sansür, katman, müzik ve ses efekti izleri. Sürükle-taşı,
+  kenarından kırp/uzat, böl (S), sırala, kopyala, Delete ile sil, yakınlaştır (Ctrl+tekerlek), bölge seçip yalnız o
+  bölümü izle, mıknatıslı hizalama. Seçtiğin öğenin bütün ayarları çizelgenin altında açılır.
+• 🔇 Akıllı sessizlik: konuşmadaki boşluklar işaretlenir; eşik, en kısa süre ve nefes payı ayarlanır; tek tek ya da hepsi
+  seçilir, önce önizlenir. ONAY VERMEDEN HİÇBİR ŞEY SİLİNMEZ.
+• 🥁 Müzik ritmi: vuruşlar, drop'lar ve sahne değişimleri çizelgede işaretlenir; kesimleri vuruşa oturtma, güçlü vuruşa
+  geçiş/efekt, drop'u en çarpıcı ana denk getirme ÖNERİLİR, yalnız onayladıkların uygulanır. Bir vuruşa tıklayıp orada böl.
+• 🎯 Nesneye yapıştır: yazı, emoji, logo, ok ya da görsel bir nesneyi takip eder (belli aralıkta ya da tüm videoda, birden
+  çok nesne). Hassasiyet ayarı, sürükleyerek elle düzeltme, "burada dur" ve takibi kaldırma var.
+• 🎯 Tıkla-takip sansür: canlı önizlemede nesneye bir kez tıkla, kutu konur ve nesneyi takip eder.
+• 📱 Platformlara kaydet: Reels, Stories, TikTok, Shorts, YouTube, gönderi ve kare profilleri; oran, FPS ve bit hızı
+  düzenlenebilir, güvenli alanlarla önizlenir, seçtiğin hepsi tek seferde ayrı MP4 olarak kaydedilir.
+• 🔗 Bağlantıdan video: Instagram / TikTok / YouTube bağlantısını yapıştır; platform izin veriyorsa indirilir (indirici ilk
+  kullanımda bir kez kurulur), izin vermiyorsa kendin indirip eklemen söylenir.
+• Yazı: 11 yazı tipi, hazır stiller, renk, kenar, arka plan, kalınlık, gölge, büyük harf, giriş/çıkış animasyonu.
+  Ekrana sığmayan uzun yazı artık alt satıra kayar.
+• Altyazı: Pop-up, zıplama, fade, zoom, kaydırma giriş/çıkışları; kelime kelime, konuşulan kelime renkli (karaoke),
+  "kelime kelime birikerek" modu; her satırın animasyonu ayrı değiştirilir, satırlar tek tek silinir.
+• Müzik: Deep, Melodic, Afro, Organic, Chill ve Progressive House eklendi (uygulama içinde üretilir, telifsiz; 21 tür).
+  Başlangıç, kırpma, ses seviyesi ve fade giriş/çıkış ayarlanır.
+• Ses efektleri 71'e çıktı: Bass drop, sub drop, sinematik vuruş, whoosh çeşitleri, riser, glitch, pop, klik, deklanşör
+  serisi, elektronik (zap, blip, güç yukarı/aşağı), ortam (rüzgar, şehir, orman, dalga) ve dramatik (gong, drone, şok).
+• Hız değişince yazılar, emojiler, efektler ve ses efektleri artık kaymıyor; klipler bölünüp sıralanınca da yerinde kalıyor.
+• Komutlar: "yazı ekle merhaba", "kesme yap 3. saniyede", "kutu koy yüzüne", "ekrana 🔥 koy" anlaşılıyor.
+• Sohbetin üstünde hızlı komut düğmeleri ve "⟳ son komutu tekrarla".
+• Otomatik yedek: uygulama beklenmedik kapanırsa açılışta "Kaldığın yerden devam et" çıkar.
+• Ayarlar › 🐞 Sorun bildir: kayıtları tek tuşla panoya kopyalar.
+
 Sürüm 3.6.7: açılış düzeltmesi
 • 3.6.6'da pencereye goril simgesi koyan kod bazı bilgisayarlarda pencerenin açılmasını engelleyebiliyordu;
   simge artık arka planda, pencereyi hiç bekletmeden ayarlanıyor.

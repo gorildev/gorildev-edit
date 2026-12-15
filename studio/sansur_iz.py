@@ -36,12 +36,12 @@ def _proxy_state(st):
     s["logo"]["dosya"] = ""
     s["muzik"]["dosya"] = ""
     s["gecis_sesi"] = ""
-    s["solma"] = {"giris": 0, "cikis": 0}
     s["renk"] = copy.deepcopy(editor.DEFAULT["renk"])
     s["renk_esitle"] = False
     s["ses"]["sessiz"] = True
-    s["cikis"]["kalite"] = "taslak"
-    return s
+    s["cikis"] = {"kalite": "taslak", "fps": 0, "bitrate": 0, "ses_kbps": 192}
+    s["solma"] = {"giris": 0, "cikis": 0, "ses_giris": 0, "ses_cikis": 0}
+    return editor.normalize(s)
 
 
 def _plan(total):
@@ -240,7 +240,7 @@ def track(k, fps, box):
     wts = _weights(img, i0, x0, y0, bw, bh, fps)
     c0 = (x0 + bw / 2, y0 + bh / 2)
     pos = {i0: c0}
-    base_r = max(4.0, 0.5 * max(bw, bh))
+    base_r = max(4.0, 0.5 * max(bw, bh)) * float(box.get("hassas", 1.0))   # hassasiyet: hızlı nesneler için geniş arama
     for order in (range(i0 + 1, ib + 1), range(i0 - 1, ia - 1, -1)):
         cx, cy = c0
         vx = vy = 0.0
@@ -484,3 +484,93 @@ def expr(path, key, size, total_px, a, b, step=0.25):
             continue
         terms.append(f"{dv:.1f}*clip((t-{t0:.3f})/{max(0.01, t1 - t0):.3f},0,1)")
     return f"trunc(max(0,min({span},{_balanced_sum(terms)}))/2)*2"
+
+
+def center_expr(path, key, total_px, step=0.125):
+    """Merkez yolu [[t, cx, cy]] (0-1) → piksel ifadesi (sınırsız; yazı / emoji / logo konumu için)."""
+    pts = [(t, (cx if key == "x" else cy) * total_px) for t, cx, cy in path]
+    if not pts:
+        return "0"
+    keep, last = [pts[0]], pts[0][0]
+    for t, v in pts[1:]:
+        if t - last >= step - 1e-6:
+            keep.append((t, v))
+            last = t
+    if keep[-1] != pts[-1]:
+        keep.append(pts[-1])
+    keep = _simplify(keep, 1.5)
+    terms = [f"{keep[0][1]:.1f}"]
+    for (t0, v0), (t1, v1) in zip(keep, keep[1:]):
+        dv = v1 - v0
+        if abs(dv) < 0.5:
+            continue
+        terms.append(f"{dv:.1f}*clip((t-{t0:.3f})/{max(0.01, t1 - t0):.3f},0,1)")
+    return _balanced_sum(terms)
+
+
+def _corrected(path, box, fixes):
+    """Kutunun sol üst yolu → merkez yolu; elle düzeltmeler ([[t, cx, cy]]) aradaki kaymayı yumuşakça giderir."""
+    w, h = box["w"], box["h"]
+    cen = [[t, x + w / 2, y + h / 2] for t, x, y in path]
+    if not cen or not fixes:
+        return cen
+    ts = np.array([p[0] for p in cen])
+    xs, ys = np.array([p[1] for p in cen]), np.array([p[2] for p in cen])
+    anchors = [(box["an"], 0.0, 0.0)]
+    for t, cx, cy in fixes:
+        anchors.append((t, cx - float(np.interp(t, ts, xs)), cy - float(np.interp(t, ts, ys))))
+    anchors.sort()
+    at = np.array([a[0] for a in anchors])
+    dx = np.interp(ts, at, [a[1] for a in anchors])
+    dy = np.interp(ts, at, [a[2] for a in anchors])
+    return [[round(float(t), 3), round(float(np.clip(x + a, 0, 1)), 4), round(float(np.clip(y + b, 0, 1)), 4)]
+            for t, x, y, a, b in zip(ts, xs, ys, dx, dy)]
+
+
+OVERLAY_KINDS = (("yazi", "yazilar"), ("cikartma", "cikartmalar"), ("katman", "katmanlar"))
+
+
+def overlay_boxes(st, total):
+    """Nesneye yapışık öğelerin takip kutuları: {"yazi:0": kutu, ...}."""
+    out = {}
+    for kind, field in OVERLAY_KINDS:
+        for i, it in enumerate(st.get(field) or []):
+            z = it.get("iz")
+            if not z:
+                continue
+            b = it["bas"]
+            e = it["son"] if it.get("son", 0) > b else total
+            if z.get("dur", 0) > b:                       # takip burada durur, öğe son konumunda kalır
+                e = min(e, z["dur"])
+            out[f"{kind}:{i}"] = {"bas": b, "son": min(e, total), "x": z["x"], "y": z["y"], "w": z["w"], "h": z["h"],
+                                  "an": min(max(z["an"], b), e), "hassas": z.get("hassas", 1.0)}
+    return out
+
+
+def overlay_tracks(st, infos, log=print):
+    """Yazı / emoji / logo takibi. Dönüş: {"yazi:0": [[t, cx, cy], ...]} (merkez, 0-1)."""
+    from . import editor
+    total = editor.output_duration(st, [i["duration"] for i in infos])
+    boxes = overlay_boxes(st, total)
+    if not boxes:
+        return {}
+    _, fkey = _frames_key(st, infos)
+    memo = _memo_load()
+
+    def bkey(b):
+        return fkey + json.dumps([round(b[k], 4) for k in ("bas", "son", "x", "y", "w", "h", "an", "hassas")])
+    k = fps = None
+    out = {}
+    for key, b in boxes.items():
+        media.check_cancel()
+        path = memo.get(bkey(b))
+        if path is None:
+            if k is None:
+                k, fps = frames(st, infos, log)
+            path = track(k, fps, b)
+            memo[bkey(b)] = path
+        kind, i = key.split(":")
+        field = dict(OVERLAY_KINDS)[kind]
+        out[key] = _corrected(path, b, st[field][int(i)].get("iz_duz") or [])
+    _memo_save(memo)
+    return out

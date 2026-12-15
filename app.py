@@ -18,7 +18,7 @@ from flask import Flask, jsonify, request, send_file, abort, send_from_directory
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from studio import addons, ai, analyzer, captions, config, editor, media, planner, renderer, sfx, updater, style as stylemod  # noqa: E402
-from studio import cikartma, donanim, kapak, lut, muzik, sablonlar, smart  # noqa: E402
+from studio import cikartma, donanim, kapak, lut, muzik, oneriler, sablonlar, smart  # noqa: E402
 
 config.ensure_dirs()
 stylemod.ensure_defaults()
@@ -39,10 +39,66 @@ def _warm_library():
             muzik.path(k)
         except Exception:
             traceback.print_exc()
+    for k in sfx.EFEKTLER:                  # ses efektleri de (zaman çizelgesi gerçek uzunluğu bilsin)
+        try:
+            sfx.builtin_path(k)
+        except Exception:
+            traceback.print_exc()
 
 
 threading.Thread(target=_warm_library, daemon=True).start()
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 ** 3
+
+# ---------------------------------------------------------------- kayıt halkası + oturum bayrağı
+import collections  # noqa: E402
+import json as _json  # noqa: E402
+import atexit  # noqa: E402
+
+_LOGBUF = collections.deque(maxlen=400)
+
+
+class _Tee:
+    """print / hata çıktılarını hem asıl yere yazar hem de 'Sorun bildir' için son satırları tutar."""
+    def __init__(self, base):
+        self.base, self._part = base, ""
+
+    def write(self, s):
+        try:
+            if self.base:
+                self.base.write(s)
+        except Exception:
+            pass
+        self._part += s
+        while "\n" in self._part:
+            line, self._part = self._part.split("\n", 1)
+            _LOGBUF.append(line[-500:])
+        return len(s)
+
+    def flush(self):
+        try:
+            if self.base:
+                self.base.flush()
+        except Exception:
+            pass
+
+    def __getattr__(self, k):
+        return getattr(self.base, k)
+
+
+_SESSION_FILE = config.CACHE / "oturum.json"
+try:
+    _PREV_SESSION = _json.loads(_SESSION_FILE.read_text(encoding="utf-8"))
+except (OSError, ValueError):
+    _PREV_SESSION = {}
+
+
+def _session_flag(acik):
+    try:
+        _SESSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _SESSION_FILE.write_text(_json.dumps({"acik": acik, "zaman": time.time()}), encoding="utf-8")
+    except OSError:
+        pass
+
 
 # ---------------------------------------------------------------- işler (arka plan)
 JOBS = {}
@@ -598,15 +654,33 @@ def _edit_payload(rel, d=None):
 
 @app.get("/api/edit")
 def edit_get():
-    return jsonify(_edit_payload(_edit_key(request.args["yol"])))
+    rel = _edit_key(request.args["yol"])
+    try:
+        if config.load_settings().get("son_proje") != rel:
+            config.save_settings({"son_proje": rel})         # otomatik kurtarma: en son açılan proje
+    except OSError:
+        pass
+    return jsonify(_edit_payload(rel))
 
 
 @app.post("/api/edit/save")
 def edit_save():
     b = request.json
     rel = _edit_key(b["yol"])
-    d = editor.save(rel, _fix_state(editor.normalize(b["durum"])), b.get("etiket") or "Elle ayar")
+    new = _fix_state(editor.normalize(b["durum"]))
+    if b.get("kaydir", True):
+        new = _remap(editor.load(rel)["durum"], new)[0]
+    d = editor.save(rel, new, b.get("etiket") or "Elle ayar")
     return jsonify(_edit_payload(rel, d))
+
+
+def _remap(old, new):
+    """Klipler değiştiyse, bu işlemin dokunmadığı yazı/sansür/efekt/çıkartma/ses efektlerini karelerine taşır."""
+    try:
+        return editor.remap_overlays(editor.normalize(old), new, _dur_of)
+    except Exception:
+        traceback.print_exc()
+        return new, 0
 
 
 @app.post("/api/edit/remove")
@@ -678,14 +752,14 @@ def _edit_job(rel, preview, formatlar=None, kalite=None, tur=None, ad=None):
     return start_job(tur or ("duzenle_onizleme" if preview else "duzenle"), work, ad=ad)
 
 
-def _kapak_job(rel, baslik="", renk="sari", konum="alt", stk=None):
+def _kapak_job(rel, baslik="", renk="sari", konum="alt", stk=None, oran=None):
     st = editor.load(rel)["durum"]
     if not st["klipler"]:
         raise RuntimeError("Projede hiç klip yok.")
 
     def work(progress, log):
         progress(20, "En iyi kare seçiliyor")
-        out, t = kapak.make(st, baslik, renk, konum, stk)
+        out, t = kapak.make(st, baslik, renk, konum, stk, oran=oran)
         progress(100, f"Kapak hazır: {out.name}")
         return {"cikti": _rel(out), "ad": out.name, "kapak": True, "zaman": round(t, 2)}
     return start_job("kapak", work)
@@ -738,7 +812,8 @@ def _state_op(fn, label):
         new, msg = fn(st, durs, b)
     except RuntimeError as e:
         return jsonify({"hata": str(e)}), 400
-    d = editor.save(rel, _fix_state(editor.normalize(new)), label)
+    new = _remap(st, _fix_state(editor.normalize(new)))[0]
+    d = editor.save(rel, new, label)
     return jsonify({**_edit_payload(rel, d), "mesaj": msg})
 
 
@@ -781,8 +856,16 @@ def edit_words():
         progress(10, "Konuşma yazıya dökülüyor...")
         ws = editor.caption_words(st, editor.clip_infos(st), log, overrides=False)
         kw = st["altyazi"]["kelimeler"]
+        vis = [w for w in editor.caption_words(st, editor.clip_infos(st), log)]
+        sat = []
+        for ch in captions.chunk([{"w": w["w"], "bas": w["bas"], "son": w["son"], "k": w["k"]} for w in vis],
+                                 st["altyazi"]["mod"]):
+            k0 = ch["kelimeler"][0]["k"]
+            o = st["altyazi"]["satirlar"].get(k0, {})
+            sat.append({"k": k0, "bas": ch["bas"], "son": ch["son"], "metin": ch["metin"],
+                        "anahtarlar": [w["k"] for w in ch["kelimeler"]], "giris": o.get("giris"), "cikis": o.get("cikis")})
         return {"kelimeler": [{"w": w["w"], "bas": w["bas"], "son": w["son"], "k": w["k"],
-                               "yeni": kw.get(w["k"])} for w in ws], "altyazi_kelimeler": True}
+                               "yeni": kw.get(w["k"])} for w in ws], "satirlar": sat, "altyazi_kelimeler": True}
     return jsonify(start_job("kelimeler", work))
 
 
@@ -814,6 +897,21 @@ def edit_censor_track():
         return {"iz": iz, "kutular": _persist_placement(rel, before, st), "yerlesim": st.get("_yerlesim", ""),
                 "sansur_iz": True}
     return jsonify(start_job("sansur_iz", work))
+
+
+@app.post("/api/edit/nesne_iz")
+def edit_overlay_track():
+    """Canlı önizleme için: nesneye yapışık yazı / emoji / logoların takip yolları."""
+    rel = _edit_key(request.json["yol"])
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        return jsonify({"hata": "Projede klip yok."}), 400
+
+    def work(progress, log):
+        from studio import sansur_iz
+        progress(10, "Nesne takip ediliyor...")
+        return {"iz2": sansur_iz.overlay_tracks(st, editor.clip_infos(st), log), "nesne_iz": True}
+    return jsonify(start_job("nesne_iz", work))
 
 
 @app.post("/api/edit/srt")
@@ -943,7 +1041,10 @@ def edit_command():
     if action in ("geri", "ileri"):
         d, _ = editor.undo(rel, action == "ileri")
     else:
-        d = editor.save(rel, _fix_state(new), f"Komut: {text[:50]}")
+        new, kayan = _remap(old, _fix_state(editor.normalize(new)))
+        if kayan:
+            reply += f"\n↔ {kayan} öğe (yazı, sansür, efekt...) görüntüyle birlikte kaydırıldı."
+        d = editor.save(rel, new, f"Komut: {text[:50]}")
     changed = d["durum"] != old
     job = None
     want = ("kaydet" if action in ("kaydet", "kaydet_hepsi") else
@@ -976,6 +1077,219 @@ def edit_command():
     return jsonify({**_edit_payload(rel, d), "cevap": reply, "kaynak_ai": source, "is": job})
 
 
+# ---------------------------------------------------------------- öneriler (hiçbiri onaysız uygulanmaz)
+def _proj(b):
+    rel = _edit_key(b["yol"])
+    st = editor.load(rel)["durum"]
+    if not st["klipler"]:
+        raise RuntimeError("Projede klip yok.")
+    return rel, st
+
+
+def _apply_save(rel, old, new, label, msg, extra=None):
+    new = _remap(old, _fix_state(editor.normalize(new)))[0]
+    d = editor.save(rel, new, label)
+    return jsonify({**_edit_payload(rel, d), "mesaj": msg, **(extra or {})})
+
+
+@app.post("/api/edit/sessizlik")
+def edit_silence():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    esik, mn, nefes = float(b.get("esik", 0.5)), float(b.get("min_sure", 0.45)), float(b.get("nefes", 0.15))
+
+    def work(progress, log):
+        progress(10, "Sessiz yerler aranıyor (hiçbir şey silinmeyecek)...")
+        ons = oneriler.sessizlik(st, _dur_of, esik, max(0.2, min(3.0, mn)), max(0.0, min(0.6, nefes)))
+        return {"sessizlik": ons, "toplam": round(sum(x["sure"] for x in ons), 1)}
+    return jsonify(start_job("sessizlik", work))
+
+
+@app.post("/api/edit/sessizlik_uygula")
+def edit_silence_apply():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    new, n, kaz = oneriler.sessizlik_uygula(st, b.get("secilen") or [])
+    if not n:
+        return jsonify({"hata": "Hiç sessizlik seçilmedi."}), 400
+    return _apply_save(rel, st, new, f"Sessizlik kesildi ({n})",
+                       f"✂ Onayladığın {n} sessiz yer kesildi ({kaz} sn kısaldı). Beğenmezsen ↶ ile geri al.")
+
+
+@app.post("/api/edit/ritim")
+def edit_beats():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+    def work(progress, log):
+        progress(10, "Müzik ritmi, drop'lar ve sahne değişimleri inceleniyor (video değişmeyecek)...")
+        return {"ritim": oneriler.ritim(st, _dur_of)}
+    return jsonify(start_job("ritim", work))
+
+
+@app.post("/api/edit/ritim_uygula")
+def edit_beats_apply():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    sec = b.get("secilen") or []
+    if not sec:
+        return jsonify({"hata": "Hiç öneri seçilmedi."}), 400
+    new, done = oneriler.ritim_uygula(st, _dur_of, sec)
+    return _apply_save(rel, st, new, "Müzik ritmi eşlendi", "🎵 " + ("; ".join(done) or "Değişiklik yok") + ".")
+
+
+@app.route("/api/ruzo/ayar", methods=["GET", "POST"])
+def ruzo_settings():
+    if request.method == "POST":
+        return jsonify(oneriler.ruzo_ayar(request.json or {}))
+    return jsonify(oneriler.ruzo_ayar())
+
+
+@app.post("/api/edit/ruzo_analiz")
+def edit_ruzo():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+
+    def work(progress, log):
+        progress(10, "Rüzo: video inceleniyor, öneriler hazırlanıyor (hiçbir şey uygulanmayacak)...")
+        r = oneriler.ruzo_analiz(st, _dur_of, b.get("ayar"))
+        progress(100, "Öneriler hazır: incele, istemediklerini kaldır, EDIT'e bas")
+        return {"ruzo": r}
+    return jsonify(start_job("ruzo", work))
+
+
+@app.post("/api/edit/ruzo_uygula")
+def edit_ruzo_apply():
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    sec = b.get("secilen") or []
+    if not sec:
+        return jsonify({"hata": "Hiç öneri seçilmedi."}), 400
+    new, done, kap = oneriler.ruzo_uygula(st, _dur_of, sec)
+    new = _fix_state(editor.normalize(new))
+    d = editor.save(rel, new, "RÜZO SPECIAL")
+    job = None
+    if kap:
+        try:
+            job = _kapak_job(rel, kap["baslik"], kap["renk"], "alt", None, oran="9:16")
+            done.append("Reels kapağı hazırlanıyor")
+        except RuntimeError:
+            pass
+    return jsonify({**_edit_payload(rel, d), "is": job,
+                    "mesaj": "✨ RÜZO uygulandı: " + "; ".join(done) + ". Şimdi izle, istemediğini zaman çizelgesinden tek tek sil."})
+
+
+@app.get("/api/profiller")
+def export_profiles():
+    return jsonify({"profiller": [{"anahtar": k, **v} for k, v in editor.PROFILLER.items()]})
+
+
+@app.post("/api/edit/coklu")
+def edit_multi_export():
+    """Birden çok platform için aynı anda kaydet: her çıktının oranı, FPS'i ve bit hızı ayrı."""
+    b = request.json
+    try:
+        rel, st = _proj(b)
+    except RuntimeError as e:
+        return jsonify({"hata": str(e)}), 400
+    items = []
+    for x in (b.get("ciktilar") or [])[:8]:
+        p = editor.PROFILLER.get(x.get("profil"))
+        if not p:
+            continue
+        oran = x.get("oran") if x.get("oran") in editor.ORANLAR else p["oran"]
+        fps = int(x.get("fps") or p["fps"])
+        items.append({"profil": x["profil"], "ad": p["ad"], "oran": oran,
+                      "fps": fps if fps in (24, 25, 30, 50, 60) else p["fps"],
+                      "bitrate": int(max(1000, min(80000, float(x.get("bitrate") or p["bitrate"])))),
+                      "ses_kbps": int(x.get("ses_kbps") or 192) if int(x.get("ses_kbps") or 192) in (128, 192, 256, 320) else 192})
+    if not items:
+        return jsonify({"hata": "En az bir platform seç."}), 400
+    kalite = b.get("kalite") if b.get("kalite") in editor.KALITELER else "yuksek"
+
+    def work(progress, log):
+        outs, n = [], len(items)
+        total = 0
+        for k, it in enumerate(items):
+            s2 = copy.deepcopy(st)
+            s2["cikis"].update(fps=it["fps"], bitrate=it["bitrate"], ses_kbps=it["ses_kbps"])
+
+            def prog(p, m, k=k, it=it):
+                progress((k * 100 + p) / n, f"[{k + 1}/{n} · {it['ad']}] {m}")
+            out, total = editor.render(s2, False, prog, log, oran=it["oran"], kalite=kalite, ad_eki=f"_{it['profil']}")
+            outs.append(out)
+            log(f"Kaydedildi: {out.name}")
+        progress(100, f"Bitti: {len(outs)} platform için kaydedildi")
+        return {"cikti": _rel(outs[0]), "ad": ", ".join(o.name for o in outs), "ciktilar": [_rel(o) for o in outs],
+                "sure": round(total, 2), "onizleme": False}
+    return jsonify(start_job("coklu", work, ad=" + ".join(i["ad"] for i in items)))
+
+
+@app.post("/api/baglanti")
+def import_link():
+    from studio import baglanti
+    url = (request.json or {}).get("url", "").strip()
+
+    def work(progress, log):
+        out = baglanti.indir(url, progress, log)
+        return {"indirilen": _rel(out), "ad": out.name, "baglanti": True}
+    return jsonify(start_job("baglanti", work))
+
+
+@app.get("/api/sorun")
+def problem_report():
+    """Ayarlar › Sorun bildir: sürüm, sistem ve son kayıtlar (kişisel dosya içeriği yok)."""
+    import platform as _pf
+    lines = [f"Gorildev Edit {updater.SURUM}", f"Sistem: {_pf.platform()} · Python {_pf.python_version()}",
+             f"FFmpeg: {'hazır' if media.ffmpeg_ready() else 'yok'} · Ekran kartı: {donanim.mode()}",
+             f"Altyazı motoru: {addons.STATUS.get('altyazi', {}).get('durum', '-')}",
+             f"Zaman: {time.strftime('%Y-%m-%d %H:%M:%S')}", "", "— Son işler —"]
+    for j in sorted(JOBS.values(), key=lambda j: -j["basladi"])[:12]:
+        lines.append(f"[{time.strftime('%H:%M:%S', time.localtime(j['basladi']))}] {j['tur']} · {j['durum']} · {j['mesaj']}")
+        if j.get("hata"):
+            lines.append("   HATA: " + j["hata"].replace("\n", "\n   ")[-1200:])
+        lines += ["   " + x for x in j["log"][-6:]]
+    lines += ["", "— Kayıt (son satırlar) —"] + list(_LOGBUF)[-150:]
+    txt = "\n".join(lines)
+    home = str(Path.home())
+    return jsonify({"metin": txt.replace(home, "~")})
+
+
+@app.get("/api/son_calisma")
+def last_work():
+    """Açılışta 'son çalışmanı geri yükle' için: en son açık olan proje ve uygulama düzgün kapanmış mı."""
+    rel = config.load_settings().get("son_proje")
+    if not rel or not editor._path(rel).exists():
+        return jsonify({"var": False})
+    try:
+        d = editor.load(rel)
+        p = _edit_payload(rel, d)
+    except Exception:
+        return jsonify({"var": False})
+    if not d["durum"]["klipler"]:
+        return jsonify({"var": False})
+    return jsonify({"var": True, "yol": rel, "ad": p["ad"], "sure": p["cikis_suresi"],
+                    "zaman": editor._path(rel).stat().st_mtime, "beklenmedik": bool(_PREV_SESSION.get("acik"))})
+
+
 # ---------------------------------------------------------------- ses efektleri
 @app.get("/api/sfx")
 def sfx_list():
@@ -986,7 +1300,12 @@ def sfx_list():
                     "rampalar": editor.RAMPA_AD, "yazi_konumlari": editor.YAZI_KONUM_AD,
                     "altyazi_stilleri": editor.ALTYAZI_STIL_AD, "muzik": muzik.catalog(), "cikartmalar": cikartma.catalog(),
                     "sablonlar": sablonlar.catalog(), "lutler": lut.catalog(), "dolgular": editor.DOLGU_AD,
-                    "sansur_tipleri": editor.SANSUR_AD})
+                    "sansur_tipleri": editor.SANSUR_AD, "yazi_stilleri": editor.YAZI_STIL_AD,
+                    "fontlar": {k: v[0] for k, v in editor.FONTLAR.items()}, "yazi_hazir": editor.YAZI_HAZIR,
+                    "cikis_animasyonlari": editor.CIKIS_AD, "altyazi_animasyonlari": editor.ALTYAZI_ANIM_AD,
+                    "altyazi_modlari": {"kelime": "Kelime kelime", "grup": "2-3 kelime", "cumle": "Cümle",
+                                        "birikerek": "Kelime kelime birikerek"},
+                    "profiller": editor.PROFILLER})
 
 
 @app.get("/api/cikartma")
@@ -1192,6 +1511,9 @@ def main():
     if sys.stdout is None or "pythonw" in Path(sys.executable).name.lower():
         log = open(config.DATA / "gorildev_edit.log", "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
+    sys.stdout, sys.stderr = _Tee(sys.stdout), _Tee(sys.stderr)
+    _session_flag(True)                                 # düzgün kapanınca False olur; olmazsa açılışta kurtarma önerilir
+    atexit.register(_session_flag, False)
     print(f"--- Gorildev Edit başlıyor {time.strftime('%Y-%m-%d %H:%M:%S')} ---")
     try:
         if not media.ffmpeg_ready():

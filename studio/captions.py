@@ -1,5 +1,6 @@
 """Otomatik altyazı: konuşmayı yazıya döker (faster-whisper) ve CapCut tarzı altyazı katmanı çizer."""
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -95,7 +96,7 @@ def build(plan, style, log=print):
 
 
 def chunk(words, mode):
-    maxw = {"kelime": 1, "grup": 3, "cumle": 7}[mode]
+    maxw = {"kelime": 1, "grup": 3, "cumle": 7, "birikerek": 5}.get(mode, 3)
     chunks, cur = [], []
     for i, w in enumerate(words):
         gap = w["bas"] - cur[-1]["son"] if cur else 0
@@ -154,6 +155,10 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
     cfg = style["altyazi"]
     size = max(14, int(cfg["boyut"] * W / 1080))
     stil = cfg.get("stil", "klasik")
+    if stil == "minimal":
+        size = max(12, int(size * 0.72))
+    if stil == "hormozi":
+        size = int(size * 1.12)
     emoji_on = bool(cfg.get("emoji"))
     band_h = _even(size * (5.2 if emoji_on else 3.6))
     center = {"alt": 0.74, "orta": 0.5, "ust": 0.2}[cfg["konum"]]
@@ -161,6 +166,11 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
     base_c, hi_c = _color(cfg["renk"]), _color(cfg["vurgu"], (255, 221, 0))
     if cfg.get("stil") == "neon" and cfg["vurgu"] in ("sari", "yellow"):
         hi_c = (255, 60, 200)                                  # neon için sarı yerine pembe parıltı
+    if stil == "hormozi" and cfg["vurgu"] in ("sari", "yellow"):
+        hi_c = (91, 255, 106)
+    if stil == "mrbeast":
+        base_c = (255, 221, 0) if cfg["renk"] in ("beyaz", "white") else base_c
+
     fonts = {}
 
     def font(sz):
@@ -187,7 +197,8 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
             emo_cache[(key, px)] = cikartma.image(key, px)
         return emo_cache[(key, px)]
 
-    def draw(words, active, scale, emo=None, emo_scale=1.0):
+    def draw(words, active, scale, emo=None, emo_scale=1.0, said=-1):
+        """said: bu sıradaki kelimeye kadar söylenenler (karaoke)."""
         from PIL import ImageFilter
         img = Image.new("RGBA", (W, band_h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
@@ -220,7 +231,39 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
                 ff = font(sz)
                 col = hi_c if (is_act and len(words) > 1) else base_c
                 cx = x + widths[i] / 2
-                if stil == "kutu":
+                if stil == "karaoke":
+                    kc = hi_c if i <= said or is_act else base_c
+                    d.text((cx + size * 0.04, yc + size * 0.06), texts[i], font=ff, anchor="mm", fill=(0, 0, 0, 140),
+                           stroke_width=stroke, stroke_fill=(0, 0, 0, 140))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=kc + (255,), stroke_width=stroke,
+                           stroke_fill=(0, 0, 0, 255))
+                elif stil == "hormozi":
+                    hs = int(sz * (1.12 if is_act else 1.0))
+                    d.text((cx, yc), texts[i], font=font(hs), anchor="mm", fill=(col if is_act else base_c) + (255,),
+                           stroke_width=int(stroke * 1.6), stroke_fill=(0, 0, 0, 255))
+                elif stil == "mrbeast":
+                    d.text((cx + size * 0.06, yc + size * 0.09), texts[i], font=ff, anchor="mm", fill=(0, 0, 0, 200),
+                           stroke_width=int(stroke * 2.2), stroke_fill=(0, 0, 0, 200))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=(hi_c if is_act and len(words) > 1 and hi_c != base_c
+                                                                           else base_c) + (255,),
+                           stroke_width=int(stroke * 2.2), stroke_fill=(0, 0, 0, 255))
+                elif stil == "beyaz_kutu":
+                    bw = d.textlength(texts[i], font=ff)
+                    pad = size * 0.22
+                    d.rounded_rectangle([cx - bw / 2 - pad, yc - sz * 0.66, cx + bw / 2 + pad, yc + sz * 0.66],
+                                        radius=size * 0.18, fill=(255, 255, 255, 255))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm",
+                           fill=((hi_c if hi_c != (255, 255, 255) else (225, 48, 108)) if is_act and len(words) > 1
+                                 else (15, 15, 20)) + (255,))
+                elif stil == "golge":
+                    o = max(3, size // 9)
+                    d.text((cx + o, yc + o), texts[i], font=ff, anchor="mm", fill=(0, 0, 0, 230))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=col + (255,), stroke_width=max(1, stroke // 3),
+                           stroke_fill=(0, 0, 0, 255))
+                elif stil == "minimal":
+                    d.text((cx + 1, yc + 2), texts[i], font=ff, anchor="mm", fill=(0, 0, 0, 120))
+                    d.text((cx, yc), texts[i], font=ff, anchor="mm", fill=base_c + (255,))
+                elif stil == "kutu":
                     if is_act:
                         bw = d.textlength(texts[i], font=ff)
                         pad = size * 0.16
@@ -255,12 +298,73 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
             px = max(8, int(size * 1.25 * emo_scale))
             e = emoji_img(emo, px)
             img.alpha_composite(e, (int(W / 2 - e.width / 2), int(max(0, top - size * 0.15 - e.height))))
-        return save(img)
+        return img
+
+    def xform(img, kind, p):
+        """Giriş / çıkış animasyonu: p 0 → 1 (1 = tam görünür)."""
+        if kind == "yok" or p >= 0.999:
+            return img
+        p = max(0.0, p)
+        ease = 1 - (1 - p) ** 3
+        alpha, sc, dx, dy = 1.0, 1.0, 0.0, 0.0
+        if kind == "solarak":
+            alpha = p
+        elif kind == "pop":
+            sc, alpha = 0.4 + 0.75 * ease if p < 0.8 else 1.15 - 0.15 * (p - 0.8) / 0.2, min(1, p * 2.5)
+        elif kind == "zipla":
+            dy, alpha = -size * 0.9 * math.sin(p * math.pi) * (1 - p) * 1.6 + size * 0.6 * (1 - ease), min(1, p * 2)
+        elif kind == "zoom":
+            sc, alpha = 1.6 - 0.6 * ease, min(1, p * 1.6)
+        elif kind == "kay_yukari":
+            dy, alpha = size * 1.4 * (1 - ease), min(1, p * 1.8)
+        elif kind == "kay_asagi":
+            dy, alpha = -size * 1.4 * (1 - ease), min(1, p * 1.8)
+        elif kind == "kay_sol":
+            dx, alpha = -W * 0.35 * (1 - ease), min(1, p * 1.8)
+        elif kind == "kay_sag":
+            dx, alpha = W * 0.35 * (1 - ease), min(1, p * 1.8)
+        out = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        src = img
+        if abs(sc - 1) > 0.01:
+            w2, h2 = max(1, int(img.width * sc)), max(1, int(img.height * sc))
+            src = img.resize((w2, h2), Image.BILINEAR)
+        ox = int((img.width - src.width) / 2 + dx)
+        oy = int((img.height - src.height) / 2 + dy)
+        out.alpha_composite(src.crop((max(0, -ox), max(0, -oy), src.width, src.height)), (max(0, ox), max(0, oy)))
+        if alpha < 0.999:
+            a = out.getchannel("A").point(lambda v: int(v * max(0.0, alpha)))
+            out.putalpha(a)
+        return out
 
     seq = []  # (dosya, süre)
     t = 0.0
     fdur = 1.0 / fps
     pops = [1.22, 1.1, 1.03]
+    a_in, a_out = cfg.get("giris", "pop"), cfg.get("cikis", "yok")
+    A = max(fdur * 2, float(cfg.get("anim_sure", 0.2)))
+
+    def emit(img, s, e, ch):
+        """Görüntüyü [s, e) boyunca göster; satırın başında / sonunda giriş-çıkış animasyonu karelerini üret."""
+        nonlocal t
+        ai, ao = ch.get("giris", a_in), ch.get("cikis", a_out)       # satıra özel animasyon varsa o
+        while s < e - 1e-6:
+            pin = (s - ch["bas"]) / A if ai != "yok" else 1.0
+            pout = (ch["son"] - s) / A if ao != "yok" else 1.0
+            if pin < 1 or pout < 1:
+                fr = xform(img, ai, pin) if pin < 1 else img
+                if pout < 1:
+                    fr = xform(fr, ao, pout)
+                d_ = min(fdur, e - s)
+                seq.append((save(fr), d_))
+                s += d_
+                continue
+            nxt = min(e, ch["son"] - A) if ao != "yok" else e      # çıkış animasyonuna kadar sabit görüntü
+            if nxt <= s + 1e-6:
+                nxt = min(e, s + fdur)
+            seq.append((save(img), nxt - s))
+            s = nxt
+        t = e
+
     for ch in chunks:
         ws = ch["kelimeler"]
         if not ws or ch["bas"] >= total:
@@ -280,17 +384,24 @@ def render_overlay(chunks, style, W, H, fps, total, tmpdir, font_path):
             s, e = max(s, t), min(e, total)
             if e - s < 0.01:
                 continue
-            show = [ws[idx]] if mode == "kelime" else ws
-            act = 0 if mode == "kelime" else idx
-            pop_frames = pops if (mode != "cumle" or s == ch["bas"]) else []
+            if mode == "kelime":
+                show, act = [ws[idx]], 0
+            elif mode == "birikerek":
+                show, act = ws[:idx + 1], idx
+            else:
+                show, act = ws, idx
+            said = act if stil == "karaoke" else -1
+            pop_frames = pops if (mode != "cumle" and stil not in ("minimal",)) else []
             first = s == ch["bas"]
+            if first and ch.get("giris", a_in) != "yok":
+                pop_frames = []                       # satırın kendi giriş animasyonu var
             for k, sc in enumerate(pop_frames):
                 if e - s > fdur * 1.5:
                     es = (0.4, 0.8, 1.1)[k] if first else 1.0
-                    seq.append((draw(show, act, sc, emo, es) if mode != "cumle" else draw(show, None, 1.0, emo, es), fdur))
+                    seq.append((save(draw(show, act, sc, emo, es, said) if mode != "cumle"
+                                     else draw(show, None, 1.0, emo, es)), fdur))
                     s += fdur
-            seq.append((draw(show, act, 1.0, emo), e - s))
-            t = e
+            emit(draw(show, act if mode != "cumle" else None, 1.0, emo, 1.0, said), s, e, ch)
     if total > t:
         seq.append((blank, total - t))
     lst = tmp / "altyazi.ffconcat"
