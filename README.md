@@ -192,7 +192,7 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
   (yeni: sihir, sinema braam, dramatik dun-dun, zafer, seviye atlama, robot, tokat, şaşırma, şşşt, kalabalık, kapı,
   telefon, saat, cam kırılması, kuş, ateş, yağmur). Konuşma olduğunda müzik otomatik kısılır (yaklaşık −20 dB).
 - **⏹ Tüm işlemleri durdur** (3.6.0): Ayarlar'da ya da işlem çubuğundaki ⏹ ile devam eden kaydetmeyi keser, sıradaki işleri
-  iptal eder.
+  iptal eder. 3.6.4'ten beri nesne takibi ve altyazı çıkarma da anında durur, durdurulan komutun değişikliği geri alınır.
 - **🗣 Daha anlayışlı yerel asistan** (3.6.0): tırnaksız yazı ("2. saniyeye MERHABA yazısı ekle"), tek mesajda birden çok
   komut ("müzik ekle, sonra 5. saniyeye boom koy"), yazım hataları ("bulanklaştır") ve genel istekler ("daha enerjik
   yap", "profesyonel olsun", "kısalt") anlaşılır; anlaşılmazsa en yakın komutlar önerilir. "neler yapabilirsin" yaz.

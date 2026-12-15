@@ -248,6 +248,8 @@ def track(k, fps, box):
         tpl = ref.copy()
         lost = 0
         for i in order:
+            if i % 6 == 0:
+                media.check_cancel()                      # "Tüm işlemleri durdur" hesaplamayı da kessin
             fr = img[i].astype(np.float32)
             px, py = cx + vx, cy + vy
             r = base_r + 1.5 * float(np.hypot(vx, vy)) + 2 * lost
@@ -354,6 +356,7 @@ def place(st, infos, idx, k, fps, log=print):
     boxes = [st["sansurler"][i] for i in idx]
     t = boxes[0].get("an", boxes[0]["bas"])
     from . import ai
+    media.check_cancel()
     if ai.available():
         try:
             tmp = Path(tempfile.mkdtemp(prefix="izai_", dir=CACHE))
@@ -404,6 +407,7 @@ def tracks(st, infos, log=print):
         st["_yerlesim"] = place(st, infos, oto, k, fps, log)
     out = {}
     for i in want:
+        media.check_cancel()
         b = st["sansurler"][i]
         out[i] = memo.get(bkey(b)) or track(k, fps, b)
         memo[bkey(b)] = out[i]

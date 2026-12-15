@@ -574,9 +574,13 @@ async function stopAll() {
     clearInterval(jobTimer); setBusy(false);
     hideJob(1200, "Durduruldu");
     S.kuyruk = r.kuyruk; try { renderQueue(); } catch (e) {}
-    const msg = r.durdurulan ? `⏹ ${r.durdurulan} işlem durduruldu. Sıradaki işler iptal edildi.` : "Çalışan ya da sırada bekleyen işlem yoktu.";
+    if (window.LIVE) { LIVE.izStop = typeof lvStopSig === "function" ? lvStopSig() : null; LIVE.izBusy = false; clearTimeout(LIVE.izT); const n = $("#lvIzNote"); n && n.classList.add("hidden"); }
+    const gr = r.geri_alinan || [];
+    if (gr.length && S.edit) { try { await loadEdit(S.edit.kaynak); } catch (e) {} }
+    const msg = r.durdurulan ? `⏹ ${r.durdurulan} işlem durduruldu. Sıradaki işler iptal edildi.` +
+      (gr.length ? `\n↩️ Durdurulan komut${gr.length > 1 ? "lar" : ""} geri alındı: ${gr.map(t => "“" + t + "”").join(", ")}. Yeni komutun temiz başlar.` : "") : "Çalışan ya da sırada bekleyen işlem yoktu.";
     addMsg("bot", msg);
-    if ($("#stopText")) $("#stopText").textContent = msg.replace("⏹ ", "");
+    if ($("#stopText")) $("#stopText").textContent = msg.replace("⏹ ", "").split("\n")[0];
   } catch (e) { addMsg("bot", "⚠️ " + e.message); }
 }
 $("#btnStopAll").onclick = stopAll;

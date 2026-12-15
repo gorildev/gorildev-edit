@@ -1,3 +1,9 @@
+Sürüm 3.6.4: durdurduktan sonra eski komutun yeniden başlaması düzeltildi
+• "Tüm işlemleri durdur" artık nesne takibini ve altyazı çıkarmayı da anında keser (önceden arka planda sürüyordu,
+  yeni komut onun arkasında sırada bekliyordu).
+• Durdurulan komutun yaptığı değişiklik (ör. eklenen sansür kutusu) otomatik geri alınır; yeni komut temiz başlar.
+• Canlı önizleme durdurmadan sonra takibi kendiliğinden yeniden başlatmaz.
+
 Sürüm 3.6.3: ekran kartıyla kaydetme artık varsayılan olarak kapalı
 • Kaydetme her zaman işlemciyle yapılır; ekran kartını yalnızca Ayarlar'dan "Açık" seçersen kullanır.
 • Kaydetme takılırsa (2 dakika hiç ilerlemezse) işlem durdurulur, %99'da sonsuza kadar beklenmez.

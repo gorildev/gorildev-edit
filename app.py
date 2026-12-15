@@ -893,7 +893,20 @@ def jobs_stop():
             if j["durum"] == "bekliyor":
                 j["durum"], j["mesaj"] = "iptal", "Durduruldu"
     media.kill_all()
-    return jsonify({"durdurulan": n, "kuyruk": _queue()})
+    geri = []
+    for j in sorted(JOBS.values(), key=lambda j: -j["basladi"]):
+        k = j.get("komut")
+        if not (k and j.get("iptal")) or j["durum"] == "bitti":
+            continue
+        j.pop("komut", None)
+        try:
+            g = editor.load(k["rel"])["geri"]
+            if g and g[-1]["zaman"] == k["zaman"]:     # komuttan sonra başka değişiklik yapılmadıysa
+                editor.undo(k["rel"])
+                geri.append(k["metin"])
+        except Exception:
+            traceback.print_exc()
+    return jsonify({"durdurulan": n, "geri_alinan": geri, "kuyruk": _queue()})
 
 
 @app.post("/api/donanim/denetle")
@@ -957,6 +970,9 @@ def edit_command():
             job = _edit_job(rel, want == "onizle", ["9:16", "16:9", "1:1"] if action == "kaydet_hepsi" else None)
         except RuntimeError as e:
             reply += f"\n⚠️ {e}"
+    if job and changed and action not in ("geri", "ileri") and d["geri"]:
+        # durdurulursa bu komutun değişikliği de geri alınsın (yeni komut eskisinden devam etmesin)
+        job["komut"] = {"rel": rel, "zaman": d["geri"][-1]["zaman"], "metin": text[:50]}
     return jsonify({**_edit_payload(rel, d), "cevap": reply, "kaynak_ai": source, "is": job})
 
 

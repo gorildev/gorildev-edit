@@ -334,8 +334,11 @@ function lvPath(i) {
   const s = ed().sansurler[i], z = LIVE.iz[i];
   return s && s.takip && z && z.sig === lvBoxSig(s) ? z.path : null;
 }
+function lvStopSig() { return S.edit ? JSON.stringify(ed().sansurler.map(lvBoxSig)) : ""; }
 function lvTrackMaybe() {
   if (!LIVE.on || !S.edit) return;
+  if (LIVE.izStop && LIVE.izStop === lvStopSig()) return;     // kullanıcı durdurdu: kutu değişmedikçe yeniden başlatma
+  LIVE.izStop = null;
   const need = ed().sansurler.some((s, i) => s.takip && !lvPath(i));
   if (!need) return;
   clearTimeout(LIVE.izT);

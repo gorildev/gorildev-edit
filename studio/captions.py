@@ -63,6 +63,7 @@ def transcribe(path, lang="tr", log=print):
                                word_timestamps=True, vad_filter=True)
     words = []
     for s in segs:
+        media.check_cancel()                              # durdurulunca yazıya dökme de dursun
         for w in (s.words or []):
             t = w.word.strip()
             if t:
