@@ -15,7 +15,7 @@ echo "Derleme klasörü: $B"
 cp -r "$HERE/app.py" "$HERE/baslatici.py" "$HERE/studio" "$HERE/web" "$HERE/README.md" "$HERE/tools/installer_template.nsi" "$B/"
 if [ -n "$DEPO" ]; then printf '{"depo": "%s"}\n' "$DEPO" > "$B/studio/guncelleme.json"; fi
 find "$B" -name "__pycache__" -prune -exec rm -rf {} +
-python3 "$HERE/tools/make_icon.py" "$B/icon.ico"
+cp "$HERE/studio/goril.ico" "$B/icon.ico"            # 🦍 simge (tools/make_icon.py ile üretilir)
 mkdir -p "$B/wheels"
 # proxy-tools sadece kaynak olarak yayınlanıyor: saf Python wheel'e çevir
 python3 -m venv "$B/.bv"

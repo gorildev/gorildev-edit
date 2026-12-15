@@ -183,9 +183,10 @@ def intents(t, text_mode):
         sansur = ("piksel" if _has(t, "piksel", "mozaik") else "siyah" if _has(t, "siyah", "kapat", "karala")
                   else "bulanik")
         vfx = [v for v in vfx if v != "bulanik"]
-    lutk = lut.find(t) if _has(t, "lut", "renk paketi", "gorunum", "golden hour", "teal", "altin saat", "hollywood",
+    has_lut = bool(re.search(r"(?<![a-z0-9])lut(?!fen)", t))      # "lütfen" LUT sayılmasın
+    lutk = lut.find(t) if has_lut or _has(t, "renk paketi", "gorunum", "golden hour", "teal", "altin saat", "hollywood",
                                  "filmik", "film lut") else None
-    if not lutk and _has(t, "lut"):
+    if not lutk and has_lut:
         lutk = "?"
     tpos = None
     if not text_mode and _has(t, "yaziyi", "yazilari", "yazi ", "yazinin", "basligi", "metni") and not _has(t, "kayarak", "gelsin", "kaysin"):

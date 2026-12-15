@@ -1,3 +1,11 @@
+Sürüm 3.6.6: komutlar yalnızca istenen şeyi yapıyor + 🦍 goril simgesi
+• "Sansürle" deyince yalnız sansür eklenir: "lütfen", "abi", "kanka" gibi kelimeler ve sansürlenecek nesnenin adı
+  (kamera, davul, ışık, drama, telefon, patlama…) artık fazladan efekt, filtre ya da ses eklemiyor.
+• "Silahı sansürle" artık sansürleri silmiyor, silaha sansür koyuyor.
+• Yavaşlatma/hızlandırma aralık dinliyor: "5-8 arası yavaşlat", "2. saniyeden sonra yavaşlat", "4. saniyeye kadar
+  hızlandır" yalnızca o bölümü değiştirir. "Hızı düşür / hızı artır" da çalışıyor.
+• Uygulama simgesi artık 🦍 goril: pencere, görev çubuğu, masaüstü kısayolu ve uygulama içi logo.
+
 Sürüm 3.6.5: Windows'ta "WinError 32 … dosya başka bir işlem tarafından kullanıldığından" hatası düzeltildi
 • Şablon uygulayınca ya da komut verince yeni önizleme hazırlanırken, oynatıcının açık tuttuğu eski önizleme dosyası
   silinemiyor ve işlem hata veriyordu. Artık o dosya atlanıp sonra siliniyor, yeni önizleme sorunsuz oluşuyor.

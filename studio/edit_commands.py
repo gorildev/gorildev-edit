@@ -307,6 +307,34 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
 
     targets = refs or list(range(n))           # hız / ters: klip belirtilmezse hepsine
     tpre = (", ".join(f"{i + 1}." for i in refs) + " klip: ") if refs and n > 1 else ""
+    spd_verb = _has(t, "hiz", "hizlandir", "yavaslat", "agir cekim", "slow", "hizli", "yavas")
+    if n and spd_verb and not _has(t, "kes", "tempo", "rampa", "gittikce", "giderek") and not refs:
+        # "5-8 arası yavaşlat", "2. saniyeden sonra yavaşlat", "4. saniyeye kadar hızlandır": yalnız o bölüm
+        durs = [dur_of(c["yol"]) for c in clips]
+        _lay, total = editor.layout(s, durs)
+        rs = _range(t)
+        if not rs:
+            m2 = re.search(TIME + r"\s*\.?\s*(?:sn|saniye|san)?\S*?'?(?:den|dan|ten|tan)\s+(?:sonra|itibaren)", t)
+            m3 = re.search(TIME + r"\s*\.?\s*(?:sn|saniye|san)?\S*?'?(?:ye|ya|e|a)\s+kadar", t)
+            rs = (_time(m2[1]), total) if m2 else (0.0, _time(m3[1])) if m3 else None
+        if rs:
+            a_, b_ = max(0.0, rs[0]), min(total, rs[1])
+            try:
+                st2 = s
+                if b_ < total - 0.2:
+                    st2, _ = editor.split_at(st2, durs, b_)
+                    durs = [dur_of(c["yol"]) for c in st2["klipler"]]
+                if a_ > 0.2:
+                    st2, _ = editor.split_at(st2, durs, a_)
+                    durs = [dur_of(c["yol"]) for c in st2["klipler"]]
+                ci = editor.locate(st2, durs, (a_ + b_) / 2)[0]
+                s["klipler"] = st2["klipler"]
+                clips = s["klipler"]
+                n = len(clips)
+                targets = [ci]
+                tpre = f"{editor._t(a_)}–{editor._t(b_)} arası: "
+            except RuntimeError:
+                pass
 
     # ------------------------------------------------ hız
     m = re.search(NUM + r"\s*(?:kat|x)\b", t) or re.search(r"\bx\s*" + NUM, t)
@@ -327,9 +355,9 @@ def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), s
                 c["hiz"] = 1 + _num(m_pct[1]) / 100
             elif _has(t, "agir cekim", "slow"):
                 c["hiz"] = 0.5
-            elif _has(t, "yavaslat", "yavas"):
+            elif _has(t, "yavaslat", "yavas", "dusur", "azalt"):
                 c["hiz"] = c["hiz"] * 0.75
-            elif _has(t, "hizlandir", "hizli"):
+            elif _has(t, "hizlandir", "hizli", "artir", "arttir", "yukselt"):
                 c["hiz"] = c["hiz"] * 1.5
             c["hiz"] = round(_clip(c["hiz"], 0.25, 4), 3)
         done.append(f"{tpre}hız ×{clips[targets[0]]['hiz']:g}")

@@ -24,7 +24,8 @@ siyah beyaz sinematik zoom yakinlas uzaklas solma kararma flas glitch titreme sa
 cikartma kalp ates yildiz kaydet onizle disa aktar format dikey yatay kare video klip birlestir bol dondur hook ozet
 bosluk sessizlik gurultu netlik podcast robot telefon yanki kis kis ac kapat saniye dakika basa sona basta sonda orta
 ust alt sag sol kose neon kutu golge kontur daktilo pop zipla salla kay buyut kucult buyuk kucuk kirmizi sari mavi yesil
-turuncu mor pembe""".split()
+turuncu mor pembe adam adama adami kadin kadina cocuk kiz oglan arkadas kisi insan yuzu yuzune araba plaka
+telefon ekran masa kagit para kart isim numara adres silah sigara""".split()
 
 
 def _vocab():
@@ -179,12 +180,103 @@ def suggest(cmd, n=3):
 
 
 # ------------------------------------------------------------------ ana giriş
+# ------------------------------------------------------------------ yalnız isteneni yap
+_DOLGU = re.compile(r"(?<!\S)(l[üu]tfen|abi|abicim|abic[iı]m|kanka|kanki|hocam|karde[şs]im|reis|kral|bi zahmet|bir zahmet|"
+                    r"rica etsem|rica ederim|ya(?!\s+d[ae]\b)|yaa+|be)(?=[\s.,!?]|$)[,]?", re.I)
+
+
+def strip_filler(cmd):
+    """'lütfen', 'abi', 'kanka' gibi hitap/dolgu kelimelerini atar (tırnak içine dokunmaz): başka komut sanılmasınlar."""
+    if re.search(r"[\"“”«»]", cmd):
+        return cmd
+    out = re.sub(r"\s+", " ", _DOLGU.sub(" ", cmd)).strip(" ,")
+    return out or cmd
+
+
+_SANSUR_FIIL = re.compile(r"(sans[uü]r\w*|bulan[iı]k\w*|pikselle\w*|gizle\w*|kapat\w*|karala\w*|mozaik\w*|siyah bant\w*|"
+                          r"maskele\w*|ört\w*|sakla\w*)", re.I)
+_FIIL = re.compile(r"^(ekle|koy|yap|yavasla\w*|hizlandir\w*|kes|kesin|sil|kaldir|cikar|ac|ver|olsun|degistir|yaz|"
+                   r"ayarla|getir|uygula|kisalt|uzat|dondur|cevir|ters\w*|kirp|bol|parlat|karart|buyut|kucult|"
+                   r"\w+(?:sana|sene|lat|let|landir|lendir|lastir|lestir))$")
+_ZAMAN_TOK = re.compile(r"^(\d[\d.,:]*\.?\w*|sn|saniye\w*|dakika\w*|dk|aras[ıi]\w*|ile|ila|-|–|kadar|videodaki|videoda|"
+                        r"video|videonun|t[üu]m|b[üu]t[üu]n|boyunca|ba[şs]tan|sona|ba[şs]ta|sonda|ilk|son|her|yerde|s[üu]rekli|"
+                        r"sonra|[öo]nce|itibaren)$", re.I)
+
+
+def _mask_objects(cmd):
+    """Sansür komutundaki nesne adlarını geçici adla değiştirir: "kamerayı sansürle" kamera sesi, "davulu sansürle"
+    davul sesi, "silahı sansürle" silme komutu, "dramayı sansürle" dram filtresi eklemesin.
+    Dönüş: (maskeli komut, {geçici ad: gerçek ad}, önceki ayrı komut) ya da (None, None, None)."""
+    from .edit_extra import _censor_names
+    if re.search(r"[\"“”«»]", cmd):
+        return None, None, None
+    m = _SANSUR_FIIL.search(cmd)
+    if not m or m.start() == 0:
+        return None, None, None
+    head, tail = cmd[:m.start()], cmd[m.start():]
+    pieces = re.split(r"(\s+ve\s+|\s*,\s*)", head)
+    names, k, cut = {}, 0, 0
+    for j in range(len(pieces) - 1, -1, -2):          # sondan başa: sansür fiiline bitişik parçalar nesnedir
+        toks = pieces[j].split()
+        if not toks:
+            continue
+        if any(_FIIL.match(_norm(x).strip(".,!?")) for x in toks):
+            cut = j + 1                               # "videoyu yavaşlat ve yüzü sansürle": öncesi ayrı komut
+            break
+        objs = [x for x in toks if not _ZAMAN_TOK.match(x.strip(".,"))]
+        if not objs:
+            continue
+        if all(re.match(r"^(videoyu|videoya|goruntuyu|goruntuye|her seyi|hepsini|tamamini|ekrani)$", _norm(x).strip(".,"))
+               for x in objs):
+            if names:
+                break
+            return None, None, None                   # "videoyu bulanıklaştır": nesne değil, tüm görüntü
+        ph = "qqx" + "abcdefgh"[k % 8]
+        k += 1
+        names[ph] = _censor_names(" ".join(objs) + " sansürle", 1)[0]
+        keep, put = [], False
+        for x in toks:
+            if _ZAMAN_TOK.match(x.strip(".,")):
+                keep.append(x)
+            elif not put:
+                keep.append(ph)
+                put = True
+        pieces[j] = " ".join(keep)
+    if not names:
+        return None, None, None
+    prefix = "".join(pieces[:cut]).strip(" ,")
+    rest = "".join(pieces[cut + 1 if cut else 0:]).strip()
+    return rest + " " + tail, names, prefix
+
+
 def parse(command, st, dur_of, music_files, videos=(), secili=0, gorseller=(), simdi=None):
     """edit_commands.parse ile aynı imza ve dönüş: (yeni_durum, cevap, eylem)."""
     from .edit_commands import parse as base
 
-    def run(cmd, state):
+    def run0(cmd, state):
         return base(cmd, state, dur_of, music_files, videos, secili, gorseller, simdi)
+
+    def run(cmd, state):
+        cmd = strip_filler(cmd)
+        masked, names, prefix = _mask_objects(cmd)
+        if masked:
+            pre = run(prefix, state) if prefix else None
+            miss = ""
+            if pre and (pre[1].startswith(FAIL) or pre[2] in ("geri", "ileri")):
+                pre, miss = None, f"\nŞunu anlayamadım: “{prefix}”" + _hint(prefix)
+            r = run0(masked, pre[0] if pre else state)
+            if not r[1].startswith(FAIL):
+                new, reply = r[0], r[1]
+                if pre:
+                    reply = pre[1].rstrip(".") + ", " + _clean(r[1]) + "."
+                reply += miss
+                for ph, real in names.items():
+                    reply = reply.replace(ph, real)
+                    for b in new.get("sansurler", []):
+                        if isinstance(b.get("ad"), str) and ph in b["ad"]:
+                            b["ad"] = b["ad"].replace(ph, real)
+                return new, reply, r[2]
+        return run0(cmd, state)
 
     def ok(res):
         return not res[1].startswith(FAIL) or res[2] is not None
