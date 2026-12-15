@@ -429,9 +429,39 @@ def _memo_save(memo):
         pass
 
 
+def _simplify(pts, tol):
+    """Douglas-Peucker: doğrusal ara noktaları at (tol piksel içinde)."""
+    if len(pts) <= 2:
+        return pts
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(pts) - 1)]
+    while stack:
+        a, b = stack.pop()
+        (t0, v0), (t1, v1) = pts[a], pts[b]
+        best, bi = -1.0, -1
+        for k in range(a + 1, b):
+            t, v = pts[k]
+            d = abs(v - (v0 + (v1 - v0) * (t - t0) / max(1e-9, t1 - t0)))
+            if d > best:
+                best, bi = d, k
+        if best > tol:
+            keep[bi] = True
+            stack += [(a, bi), (bi, b)]
+    return [p for p, k in zip(pts, keep) if k]
+
+
+def _balanced_sum(terms):
+    """a+b+c+... yerine ((a+b)+(c+d))...: FFmpeg 7+ ifade derinliğini ~100 ile sınırlıyor; düz toplam uzun
+    videolarda "Failed to configure input pad" hatası verir. Dengeli ağaçta derinlik log2(n)."""
+    while len(terms) > 1:
+        terms = [f"({terms[i]}+{terms[i + 1]})" if i + 1 < len(terms) else terms[i] for i in range(0, len(terms), 2)]
+    return terms[0]
+
+
 def expr(path, key, size, total_px, a, b, step=0.25):
     """Yol → ffmpeg ifadesi (piksel, çift sayıya yuvarlanmış), [a, b] dışında uçtaki değerde kalır."""
-    pts = [(t, v) for t, *xy in path for v in [xy[0] if key == "x" else xy[1]]]
+    pts = [(t, v * total_px) for t, *xy in path for v in [xy[0] if key == "x" else xy[1]]]
     if not pts:
         return "0"
     keep, last = [pts[0]], pts[0][0]
@@ -441,11 +471,12 @@ def expr(path, key, size, total_px, a, b, step=0.25):
             last = t
     if keep[-1] != pts[-1]:
         keep.append(pts[-1])
+    keep = _simplify(keep, 1.5)
     span = max(0, total_px - size)
-    terms = [f"{keep[0][1] * total_px:.1f}"]
+    terms = [f"{keep[0][1]:.1f}"]
     for (t0, v0), (t1, v1) in zip(keep, keep[1:]):
-        dv = (v1 - v0) * total_px
+        dv = v1 - v0
         if abs(dv) < 0.5:
             continue
-        terms.append(f"{dv:+.1f}*clip((t-{t0:.3f})/{max(0.01, t1 - t0):.3f},0,1)")
-    return f"trunc(max(0,min({span},{''.join(terms)}))/2)*2"
+        terms.append(f"{dv:.1f}*clip((t-{t0:.3f})/{max(0.01, t1 - t0):.3f},0,1)")
+    return f"trunc(max(0,min({span},{_balanced_sum(terms)}))/2)*2"

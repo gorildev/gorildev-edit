@@ -1,3 +1,7 @@
+Sürüm 3.6.2: uzun videolarda sansür kaydetme hatası düzeltildi
+• Takip eden sansür kutusu ~15 saniyeden uzun videolarda "Failed to configure input pad / Conversion failed" hatası
+  veriyordu (yeni FFmpeg sürümleri uzun formülleri reddediyor). Kutu hareketi artık kısa ve dengeli formülle yazılıyor.
+
 Sürüm 3.6.1: kaydetme %99'da kalma düzeltmesi
 • Bazı bilgisayarlarda FFmpeg videoyu bitirdiği hâlde kapanmıyordu ve kaydetme %99'da kalıyordu: döngüdeki müzik / efekt
   girişleri artık sınırlı, ayrıca sona gelinip işlem kapanmazsa kendiliğinden kapatılıp dosya doğrulanıyor.
