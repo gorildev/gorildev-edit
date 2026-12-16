@@ -168,7 +168,7 @@ Klavye kısayolları (Video Düzenle modunda, yazı kutusunda değilken): **L** 
 
 ### 3.6.8 yenilikleri: 💎 RÜZO SPECIAL
 
-- **Önce öneri, sonra onay**: video yükleyince hiçbir şey otomatik yapılmaz. Sağ paneldeki **💎 RÜZO** sekmesinde
+- **Önce öneri, sonra onay**: video yükleyince hiçbir şey otomatik yapılmaz. Üstteki **💎 RÜZO SPECIAL** modunda (3.6.9: Şablon Edit ve Video Düzenle'nin yanında)
   **Analiz et** → önerileri incele (fade, kesim kararmaları, animasyonlu altyazı, hook, hook başlığı, Reels kapağı) →
   istemediğinin işaretini kaldır → **✂ EDIT** → izle → beğenmediğini zaman çizelgesinden tek tek sil → **💾 Aktar**.
 - **Zaman çizelgesi**: tüm izler tek yerde; sürükle, kırp, böl (S), sil (Delete), Ctrl+tekerlek ile yakınlaştır,

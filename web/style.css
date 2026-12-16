@@ -787,6 +787,9 @@ body.zt-on #etClips,body.zt-on #etLayers,body.zt-on .trim-row,body.zt-on #etLabe
 .url-row .hint{flex-basis:100%;font-size:11px}
 .report-ta{width:100%;margin-top:6px;background:#000a;border:1px solid var(--line);border-radius:8px;font:11px monospace;color:var(--text)}
 .msg.recover .bubble{border-color:#2ee6d066}
-.ed-tabs{grid-template-columns:repeat(7,1fr)}
+.ed-tabs{grid-template-columns:repeat(6,1fr)}
 .ed-tabs button{font-size:10.5px;padding:6px 0;min-width:0;overflow:hidden}
 .ed-tabs button[data-etab="ruzo"]{color:#ffd36b}
+.app-mode button.ruzo-mode{color:#ffd36b}
+.app-mode button.ruzo-mode.on{background:linear-gradient(135deg,#ffcf4a33,#ff7ad933,#8b6cff33);color:#fff;box-shadow:0 2px 12px #ffcf4a33,inset 0 0 0 1px #ffcf4a88}
+body.m-ruzo .ed-tabs{grid-template-columns:repeat(6,1fr)}

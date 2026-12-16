@@ -713,6 +713,8 @@ async function refresh() {
 }
 // =============================================================== VİDEO DÜZENLE MODU
 S.mode = localStorage.getItem("mod") || "sablon";
+S.ruzo = S.mode === "ruzo";
+if (S.ruzo) S.mode = "duzenle";
 S.edit = null; S.edSaveT = null; S.markA = null; S.lastPrev = null; S.edClip = 0;
 const ED_OPT = {
   oran: [["orijinal", "Orijinal"], ["9:16", "9:16 Dikey"], ["16:9", "16:9 Yatay"], ["1:1", "1:1 Kare"], ["4:5", "4:5"]],
@@ -726,10 +728,18 @@ const curClip = () => S.edit && S.edit.klipler[S.edClip];
 const fmtT = x => { x = +x; return x >= 60 ? `${Math.floor(x / 60)}:${(x % 60).toFixed(1).padStart(4, "0")}` : `${x.toFixed(1)} sn`; };
 
 function setMode(m) {
+  const rz = m === "ruzo";
+  if (rz) m = "duzenle";
+  const wasRz = S.ruzo;
+  S.ruzo = rz;
+  ED_TABS = rz ? RUZO_TABS : DUZ_TABS;
+  if (rz && !wasRz) S.edTab = "ruzo";
+  if (!ED_TABS.some(t => t[0] === S.edTab)) S.edTab = ED_TABS[0][0];
   S.mode = m;
-  localStorage.setItem("mod", m);
+  localStorage.setItem("mod", rz ? "ruzo" : m);
   document.body.classList.toggle("m-duzenle", m === "duzenle");
-  $$("#appMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+  document.body.classList.toggle("m-ruzo", rz);
+  $$("#appMode button").forEach(b => b.classList.toggle("on", b.dataset.mode === (rz ? "ruzo" : m)));
   $("#chatText").placeholder = m === "duzenle"
     ? 'Komut yaz… örn: "ilk 3 saniyeyi sil, b_roll\'u sona ekle, klipler arasına fade koy, 9:16 yap, kaydet"'
     : 'Komut yaz… örn: "daha hızlı kes, flash geçiş, siyah beyaz, altyazı ekle, editle"';
@@ -741,9 +751,11 @@ function setMode(m) {
   } else if (S.cur) { renderFolders(); renderHistory(); }
 }
 $$("#appMode button").forEach(b => b.onclick = () => {
-  if (b.dataset.mode === S.mode) return;
+  if (b.dataset.mode === (S.ruzo ? "ruzo" : S.mode)) return;
   setMode(b.dataset.mode);
-  addMsg("bot", b.dataset.mode === "duzenle"
+  addMsg("bot", b.dataset.mode === "ruzo"
+    ? "💎 RÜZO SPECIAL · Instagram / TikTok modu. Videolarını yüklediğinde hiçbir şey otomatik yapılmaz.\n1) Soldan videolarına tıkla / ＋ ile ekle, alttaki zaman çizelgesinde sırala ve kes.\n2) Sağda “🔍 Analiz et”: fade, kesim kararmaları, animasyonlu altyazı, hook + başlık ve Reels kapağı ÖNERİLİR.\n3) İstemediğinin işaretini kaldır, değerleri değiştir.\n4) “✂ EDIT”e bas: yalnız işaretliler uygulanır.\n5) İzle, beğenmediğini zaman çizelgesinden tek tek sil, “💾 Aktar”dan Reels / TikTok için kaydet."
+    : b.dataset.mode === "duzenle"
     ? "✂️ Video Düzenle modu. Soldan bir videoya tıkla. Başka videoları eklemek için kartlarındaki ＋'ya bas ya da aşağıdaki klip şeridine sürükle.\nSonra ne istediğini yaz: \"ilk 3 saniyeyi sil\", \"2. klibi 2 kat hızlandır\", \"klipler arasına fade koy\", \"9:16 yap\", \"müzik ekle\", \"başa 'Merhaba' yazısı ekle\"… Bitince \"kaydet\" de."
     : "✨ Şablon Edit modu. Stil seç, ham videoları ekle ve \"editle\" de.");
 });
@@ -871,9 +883,11 @@ function edRemoveClip(i) {
   edQueueSave(`Klip çıkarıldı: ${c.ad}`);
 }
 
-const ED_TABS = [["ruzo", "💎", "RÜZO"], ["hizli", "🪄", "Hızlı"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Ses"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
+const DUZ_TABS = [["hizli", "🪄", "Hızlı"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Ses"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
+const RUZO_TABS = [["ruzo", "💎", "RÜZO"], ["kurgu", "✂", "Kurgu"], ["ses", "🎵", "Müzik"], ["yazi", "🅣", "Yazı"], ["efekt", "✨", "Efekt"], ["aktar", "💾", "Aktar"]];
+let ED_TABS = S.ruzo ? RUZO_TABS : DUZ_TABS;
 S.edTab = ({duzenle: "kurgu"})[localStorage.getItem("edTab")] || localStorage.getItem("edTab") || "hizli";
-if (!ED_TABS.some(t => t[0] === S.edTab)) S.edTab = "hizli";
+if (!ED_TABS.some(t => t[0] === S.edTab)) S.edTab = ED_TABS[0][0];
 S.cat = null;
 S.pg = {yazi: "orta", stk: "sag_ust"};
 S.gClosed = new Set(JSON.parse(localStorage.getItem("gKapali") || '["solma","goruntu","sesdeg","logo","katman","kisayol","gecmis"]'));
@@ -904,6 +918,7 @@ function renderEdInspector() {
   let html = "";
   const T = S.edTab;
   if (T === "ruzo" && typeof ruzoHtml === "function") html += ruzoHtml();
+  if (T === "hizli" && S.rzRitim && typeof ruzoRitimHtml === "function") html += ruzoRitimHtml();
   if (T === "hizli") {
     html += grp("🪄 Tek tıkla şablon", `<div class="hint">Videona hazır bir tarz uygular: format, geçişler, müzik, efektler, altyazı. Beğenmezsen ↶ Geri al.</div>
       <div class="tpl-grid">${(cat.sablonlar || []).map((s, i) => `<button class="tpl" data-sablon="${s.anahtar}" style="--c:${SABLON_RENK[i % SABLON_RENK.length]}"><b>${esc(s.ad)}</b><span>${esc(s.aciklama)}</span></button>`).join("")}</div>`, "sablon");
@@ -1396,7 +1411,7 @@ $("#edInspector").addEventListener("click", async e => {
   const chip = e.target.closest(".chip");
   if (chip && chip.dataset.k) { setP(ed(), chip.dataset.k, chip.dataset.v); return edQueueSave("Elle ayar"); }
   const zr = e.target.closest("[data-zt-run]");
-  if (zr) return zr.dataset.ztRun === "sessiz" ? ztSilenceScan() : (S.edTab = "ruzo", renderEdInspector(), ztBeatScan());
+  if (zr) return zr.dataset.ztRun === "sessiz" ? ztSilenceScan() : (S.edTab = S.ruzo ? "ruzo" : "hizli", renderEdInspector(), ztBeatScan());
   const cmd = e.target.closest("[data-cmd]");
   if (cmd) return edSend(cmd.dataset.cmd);
   const pos = e.target.closest("[data-pos]");
@@ -1711,8 +1726,8 @@ async function edSend(text) {
     return ztSilenceScan();
   }
   if (/(ritm|vuruş|vurus|beat)/.test(low) && /(kes|kurgu|eşle|esle|göre|gore|öner|oner)/.test(low)) {
-    addMsg("bot", "🥁 Müzik ritmini ve sahneleri inceliyorum. Öneriler 💎 RÜZO › Ritim bölümünde listelenecek; sen onaylamadan videoda hiçbir şey değişmeyecek.");
-    S.edTab = "ruzo"; renderEdInspector();
+    addMsg("bot", "🥁 Müzik ritmini ve sahneleri inceliyorum. Öneriler sağ panelde listelenecek; sen onaylamadan videoda hiçbir şey değişmeyecek.");
+    S.edTab = S.ruzo ? "ruzo" : "hizli"; renderEdInspector();
     return ztBeatScan();
   }
   $("#btnSend").disabled = true;
@@ -1790,7 +1805,7 @@ $("#btnUpdNow").onclick = async () => {
   S.state = await api("/api/state");
   await refresh();
   await loadStyle(S.sid);
-  setMode(S.mode);
+  setMode(S.ruzo ? "ruzo" : S.mode);
   const g0 = S.state.guncelleme || {};
   if (g0.geri_donuldu) addMsg("bot", `⚠️ ${g0.geri_donuldu} sürümü açılırken sorun çıktı, önceki sürüme dönüldü. Verilerin etkilenmedi.`);
   // açılıştaki arka plan denetiminin sonucunu birkaç saniye sonra al
@@ -1836,7 +1851,7 @@ function edShortcut(e) {
     case "b": case "B": btn("#btnCutB"); return true;
     case "p": case "P": btn("#btnEdPrev"); return true;
     case "1": case "2": case "3": case "4": case "5": case "6": case "7":
-      S.edTab = ED_TABS[+k - 1][0]; localStorage.setItem("edTab", S.edTab); if (S.edit) renderEdInspector(); return true;
+      if (!ED_TABS[+k - 1]) return true; S.edTab = ED_TABS[+k - 1][0]; localStorage.setItem("edTab", S.edTab); if (S.edit) renderEdInspector(); return true;
     case "Delete": case "Backspace": return lyDelete();
     case "/": e.preventDefault(); $("#chatText").focus(); return true;
     case "?": showShortcuts(); return true;

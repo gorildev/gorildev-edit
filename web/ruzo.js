@@ -50,13 +50,7 @@ function ruzoHtml() {
       <div class="rz-bulk">${nk > 1 ? `<button class="ghost sm" data-rz="kesimhepsi">Tüm kesimler: aynı geçiş</button>` : ""}<button class="ghost sm" data-rz="hepsi">Hepsini seç / bırak</button></div>
       ${rows}<button class="primary full rz-edit" data-rz="edit" ${applied ? "disabled" : ""}>✂ EDIT · işaretli ${R.oneriler.filter(o => o.secili !== false).length} öneriyi uygula</button>`, "ruzooneri");
   }
-  // ritim / sahne
-  const RR = S.rzRitim && S.rzRitim.kaynak === S.edit.kaynak ? S.rzRitim : null;
-  h += grp("🥁 Müzik ritmi + sahne eşleme", `<div class="hint">Vuruşları, drop'ları ve sahne değişimlerini bulur; kesimleri vuruşa oturtmayı, güçlü vuruşlara geçiş koymayı,
-      müziğin drop'unu en çarpıcı ana denk getirmeyi ÖNERİR. Onaylamadan hiçbir şey değişmez. Vuruşlar zaman çizelgesinde de görünür; birine tıklayıp orada böl / geçiş koy.</div>
-    <button class="accent full" data-rz="ritim" ${has ? "" : "disabled"}>🥁 Ritim ve sahneleri analiz et</button>
-    ${RR ? (RR.ritim.oneriler.length ? `<div class="rz-list">${RR.ritim.oneriler.map(o => `<label class="rz-c"><input type="checkbox" data-rzr="${esc(o.id)}" ${RR.sec.has(o.id) ? "checked" : ""}><span>${esc(o.metin)}</span></label>`).join("")}</div>
-      <button class="primary full" data-rz="ritimuygula">✓ Seçili ${RR.sec.size} öneriyi uygula</button>` : `<div class="hint">${RR.ritim.muzik ? "Kesimler zaten ritimle uyumlu, öneri yok." : "Vuruş önerileri için önce 🎵 Ses sekmesinden müzik ekle."}</div>`) : ""}`, "ruzoritim");
+  h += ruzoRitimHtml();
   // varsayılanlar
   const a = (S.rz && S.rz.ayar) || S.rzAyar || {};
   if (Object.keys(a).length) h += grp("⚙ RÜZO varsayılanları", `<div class="hint">Bundan sonraki her videoda bu değerlerle önerilir.</div>
@@ -76,6 +70,16 @@ function ruzoHtml() {
     </div><button class="ghost full" data-rz="ayarkaydet">💾 Varsayılan olarak kaydet</button>`, "ruzoayar");
   return h;
 }
+function ruzoRitimHtml() {
+  const has = S.edit && S.edit.klipler.length;
+  const RR = S.rzRitim && S.rzRitim.kaynak === S.edit.kaynak ? S.rzRitim : null;
+  return grp("🥁 Müzik ritmi + sahne eşleme", `<div class="hint">Vuruşları, drop'ları ve sahne değişimlerini bulur; kesimleri vuruşa oturtmayı, güçlü vuruşlara geçiş koymayı,
+      müziğin drop'unu en çarpıcı ana denk getirmeyi ÖNERİR. Onaylamadan hiçbir şey değişmez. Vuruşlar zaman çizelgesinde de görünür; birine tıklayıp orada böl / geçiş koy.</div>
+    <button class="accent full" data-rz="ritim" ${has ? "" : "disabled"}>🥁 Ritim ve sahneleri analiz et</button>
+    ${RR ? (RR.ritim.oneriler.length ? `<div class="rz-list">${RR.ritim.oneriler.map(o => `<label class="rz-c"><input type="checkbox" data-rzr="${esc(o.id)}" ${RR.sec.has(o.id) ? "checked" : ""}><span>${esc(o.metin)}</span></label>`).join("")}</div>
+      <button class="primary full" data-rz="ritimuygula">✓ Seçili ${RR.sec.size} öneriyi uygula</button>` : `<div class="hint">${RR.ritim.muzik ? "Kesimler zaten ritimle uyumlu, öneri yok." : "Vuruş önerileri için önce 🎵 Ses sekmesinden müzik ekle."}</div>`) : ""}`, "ruzoritim");
+}
+const rzTab = () => S.ruzo ? "ruzo" : "hizli";
 api("/api/ruzo/ayar").then(a => { S.rzAyar = a; }).catch(() => {});
 
 function rzFind(id) { return S.rz && S.rz.oneriler.find(o => o.id === id); }
@@ -118,7 +122,7 @@ document.addEventListener("click", async e => {
 function rzAnaliz() {
   api("/api/edit/ruzo_analiz", {yol: S.edit.kaynak, ayar: S.rzAyar}).then(job => watchJob(job, "RÜZO analiz", res => {
     S.rz = {kaynak: S.edit.kaynak, ...res.ruzo};
-    S.edTab = "ruzo"; S.gClosed.delete("ruzooneri"); renderEdInspector();
+    if (!S.ruzo) setMode("ruzo"); S.edTab = "ruzo"; S.gClosed.delete("ruzooneri"); renderEdInspector();
     addMsg("bot", `💎 RÜZO önerileri hazır (${res.ruzo.oneriler.length}). Videoda HİÇBİR ŞEY değişmedi. Sağda incele: istemediğinin işaretini kaldır, değerleri değiştir, sonra ✂ EDIT'e bas.`);
   })).catch(err => addMsg("bot", "⚠️ " + err.message));
 }
@@ -137,7 +141,7 @@ async function rzEdit() {
 }
 function ruzoBeats(r) {
   S.rzRitim = {kaynak: S.edit.kaynak, ritim: r, sec: new Set(r.oneriler.filter(o => o.tur !== "bol").map(o => o.id))};
-  if (S.edTab === "ruzo") renderEdInspector();
+  if (S.edTab === rzTab()) renderEdInspector();
 }
 async function rzRitimUygula() {
   const R = S.rzRitim, sec = R.ritim.oneriler.filter(o => R.sec.has(o.id));
@@ -195,7 +199,7 @@ document.addEventListener("click", async e => {
 
 // =============================================================== HIZLI KOMUT ÇİPLERİ + SON KOMUTU TEKRARLA
 const CHIPS = [["✂ Şu anda böl", () => edOp("/api/edit/bol", {zaman: ztTime()})], ["🔇 Sessizlikleri bul", () => ztSilenceScan()],
-  ["🥁 Ritim önerileri", () => { S.edTab = "ruzo"; renderEdInspector(); ztBeatScan(); }], ["💎 RÜZO analiz", () => { S.edTab = "ruzo"; renderEdInspector(); rzAnaliz(); }],
+  ["🥁 Ritim önerileri", () => { S.edTab = rzTab(); renderEdInspector(); ztBeatScan(); }], ["💎 RÜZO analiz", () => { if (!S.ruzo) setMode("ruzo"); S.edTab = "ruzo"; renderEdInspector(); rzAnaliz(); }],
   ["💬 Altyazı ekle", "altyazı ekle"], ["🎵 Müzik ekle", "müzik ekle"], ["📱 9:16 yap", "9:16 yap"], ["🐢 Ağır çekim", "ağır çekim yap"],
   ["🙈 Yüzü sansürle", "yüzü sansürle"], ["👁 Önizle", () => edRender(true)]];
 function chipsDraw() {

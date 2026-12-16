@@ -1,3 +1,9 @@
+Sürüm 3.6.9: 💎 RÜZO SPECIAL artık ayrı bir mod
+• Üstte "Şablon Edit" ve "Video Düzenle"nin yanında "💎 RÜZO SPECIAL" düğmesi var. Tıklayınca Instagram / TikTok
+  düzeni açılır: videoları ekle → zaman çizelgesinde sırala → Analiz et → önerileri seç → ✂ EDIT → izle, istemediğini
+  tek tek sil → Aktar. Sağ panelde RÜZO, Kurgu, Müzik, Yazı, Efekt ve Aktar sekmeleri bulunur.
+• Uygulama en son hangi moddaysan onunla açılır.
+
 Sürüm 3.6.8: 💎 RÜZO SPECIAL + CapCut tarzı zaman çizelgesi + öneri → onay düzeni
 • Hiçbir şey kendiliğinden yapılmaz: video yükleyince otomatik edit YOK. Akış: videoları ekle → zaman çizelgesinde sırala
   → 💎 RÜZO › Analiz et → önerileri incele (istemediğinin işaretini kaldır, süreleri/yazıları değiştir) → ✂ EDIT → izle →
